@@ -1237,15 +1237,8 @@ class ZoneDispatch:
                 continue
             if mode in self.queue or self._cooling(mode) > 0:
                 continue
-            # 2026-12-02 ~18:12 operator "repeat only while it has water": Rover 2's mission always fires its pump, so
-            # the REPEAT stops at SPRAYS_PER_TANK until a refill / TANK FULL (a NEW alert still gets its first run)
-            if AUTO.sprays >= SPRAYS_PER_TANK:
-                if self.__dict__.get("level_dry_ep") != (name, self.alert_since.get(name), AUTO.sprays):
-                    self.level_dry_ep = (name, self.alert_since.get(name), AUTO.sprays)
-                    self._ev("%s still in ALERT - %s NOT repeated: Rover 2's tank count is used up (%d of %d) - REFILL "
-                             "or TANK FULL on the Rover 2 page, then it repeats again" % (name, ZONE_LABEL[mode],
-                                                                                       AUTO.sprays, SPRAYS_PER_TANK))
-                continue
+            # 2026-12-02 ~18:12 the REPEAT stopped at SPRAYS_PER_TANK ("repeat only while it has water").
+            # 2026-12-03 ~16:15 operator: "it should never refuse" - it repeats at ANY tank count and sprays.
             now = time.time()
             if now - tried.get(mode, 0.0) < ZD_SENSOR_EVERY_S:
                 continue
@@ -1504,13 +1497,7 @@ class ZoneDispatch:
             if RUN.running() or time.time() - (RUN.ended or 0.0) < ZD_REPEAT_SETTLE_S:
                 self.status = "%s repeat queued - waiting for the last run's spray to be counted" % nxt
                 return
-            if AUTO.sprays >= SPRAYS_PER_TANK:
-                m_ = self.queue.pop(0)
-                reps.discard(m_)
-                self.queued_at.pop(m_, None); self.retry_at.pop(m_, None); self.q_src.pop(m_, None); self.tries.pop(m_, None)
-                self._ev("%s repeat dropped: Rover 2's tank count is used up (%d of %d) - REFILL or TANK FULL on the "
-                         "Rover 2 page, then it repeats again" % (ZONE_LABEL[m_], AUTO.sprays, SPRAYS_PER_TANK))
-                return
+            # 2026-12-03 operator "it should never refuse": no tank-count drop here any more (the settle wait stays)
         mode = self.queue.pop(0)
         reps.discard(mode)
         self.queued_at.pop(mode, None)
@@ -1618,9 +1605,6 @@ class ZoneDispatch:
             nxt = "%s is running now - the timer starts again from 0 once a sensor starts it" % lab
         elif not self.enabled:
             nxt = "sensors are OFF - turn them ON and a zone alert starts %s at once" % lab
-        elif mode == "go" and AUTO.sprays >= SPRAYS_PER_TANK and live:
-            nxt = ("zone %s is in alert but the tank count is used up (%d of %d) - REFILL or TANK FULL and %s starts"
-                   % (zone[0], AUTO.sprays, SPRAYS_PER_TANK, lab))
         elif live:
             nxt = "zone %s is IN ALERT now - %s starts within a few seconds" % (zone[0], lab)
         else:

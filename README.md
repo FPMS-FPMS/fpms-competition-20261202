@@ -73,3 +73,12 @@ Secrets scan before upload:
 - **Undo:**
   - Rover 2: `sudo rm /etc/systemd/timesyncd.conf.d/fpms-hub.conf; sudo systemctl restart systemd-timesyncd`.
   - Hub: `sudo apt-get install systemd-timesyncd` (removes chrony).
+
+## 2026-12-03 16:18:03: Rover 2 NEVER refuses (operator: "no. it should never refuse")
+- **Before:** the M2 every-5-min repeat stopped at 3 of 3 sprays ("NOT repeated: Rover 2's tank count is used up").
+- **Now:** it repeats every 5 min while zone 2 stays in alert, at ANY count, and sprays. The count and auto-refill are unchanged.
+- **File:** `backend/panel_mission.py` 6bd8b949 -> **4473cd74**; backup `.bak-20261203-neverrefuse`. Patch + test in `cortex/patches-20261203/` (test_neverrefuse 9/9).
+- **Proven live 16:19-16:21:**
+  - zone 1 -> Rover 1 M1;
+  - 3 s after its spray, Rover 2 took M1: wheels at full speed, sprayed, back 40 mm / -1.8 deg, rc 0;
+  - 16:21:34 Rover 2 repeated M2 on its own.
