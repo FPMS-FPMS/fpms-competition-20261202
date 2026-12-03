@@ -1,0 +1,125 @@
+#!/bin/bash
+# fpms-sleep - Rover 2 SLEEP (operator 2026-12-03 "Establish software sleep mode": "Build both", "Only by a SLEEP button")
+#
+#   doze          stop what no mission uses (Nav2/SLAM/perception = fpms-brain, Foxglove x2, run recorder, old MQTT
+#                 executor, teleop, fusion, dashboard, console) + CPU governor schedutil. Camera recognition keeps
+#                 running on its own (fpms-doze-camera). LiDAR, wheel board, pose, e-stop, water and the warm M1/M2
+#                 stay on -> a mission start costs nothing extra.
+#   deep          doze + USB power OFF for the LiDAR (hub 2-1 port 2, the LD19 motor stops) and the camera (port 4),
+#                 self-heal paused (it would restart the silent LiDAR units). Wake ~4 s (measured 12-03: LiDAR scans
+#                 2.5 s after power-on, camera 3.5 s).
+#   wake          everything back now (the WAKE button).
+#   wake-mission  called by run-m1 / run-m2step / run-refill before a run (never fails the run): CPU full speed now;
+#                 deep -> power on + wait for fresh LiDAR scans; the stopped programs come back AFTER the run
+#                 (transient fpms-sleep-rewake.service waits for fpms-mission-busy = FREE) so their start-up never
+#                 competes with the drive for CPU.
+#   status        awake | doze | deep | waking (+ since, governor)
+# State lives in /run (tmpfs): a reboot is always awake. Log: /var/log/fpms-sleep.log + journal (tag fpms-sleep).
+set -u
+ST=/run/fpms-sleep; SF=$ST/state; LOG=/var/log/fpms-sleep.log
+DOZE_UNITS="fpms-brain fpms-foxglove-cmd fpms-foxglove-bridge fpms-learn-recorder fpms-missions fpms-teleop fpms-fusion fpms-dashboard fpms-console"
+HUB=2-1; LIDAR_PORT=2; CAM_PORT=4
+CAMU=fpms-doze-camera; REWAKE=fpms-sleep-rewake
+WAITER=/usr/local/lib/fpms-sleep/wait_scan.py
+BUSY=/usr/local/bin/fpms-mission-busy
+
+[ "$(id -u)" = 0 ] || exec sudo -n "$0" "$@"
+mkdir -p $ST
+
+log()   { echo "$(date '+%F %T') $*" >> $LOG; logger -t fpms-sleep -- "$*"; echo "$*"; }
+state() { local s; s=$(awk '{print $1}' $SF 2>/dev/null); echo "${s:-awake}"; }
+since() { awk '{print $2}' $SF 2>/dev/null; }
+busy()  { [ -x $BUSY ] && $BUSY 2>/dev/null | grep -q BUSY; }
+gov()   { for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "$1" > "$g" 2>/dev/null; done; }
+usb()   { uhubctl -l $HUB -p "$1" -a "$2" >/dev/null 2>&1; }
+setst() { echo "$1 $(date +%s)" > $SF; }
+
+cam_alone_on() {
+  systemctl is-active -q $CAMU && return 0
+  systemctl reset-failed $CAMU >/dev/null 2>&1
+  systemd-run --quiet --collect --unit=$CAMU --uid=ubuntu --gid=ubuntu -p WorkingDirectory=/home/ubuntu/fpms_brain \
+    -p Restart=on-failure -p RestartSec=3 --setenv=ROS_DOMAIN_ID=20 \
+    --setenv=FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml \
+    /bin/bash -lc 'source /opt/ros/humble/setup.bash; exec python3 /home/ubuntu/fpms_brain/fpms_camera_awareness.py'
+}
+
+wait_scan() {   # $1 = seconds; prints how long fresh scans took
+  local t0=$(date +%s.%N) rc
+  runuser -u ubuntu -- bash -c "source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=20 \
+    FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml; timeout $1 python3 $WAITER $t0" 2>/dev/null; rc=$?
+  echo "$(echo "$(date +%s.%N) - $t0" | bc | cut -c1-4) s (rc $rc)"
+  return $rc
+}
+
+power_on() {    # deep -> LiDAR + camera powered, self-heal back; waits for scans
+  usb $LIDAR_PORT on; usb $CAM_PORT on
+  log "deep: USB power ON (LiDAR + camera); fresh LiDAR scans after $(wait_scan 15)"
+  systemctl start fpms-selfheal
+}
+
+full_wake() {   # programs back (state already power-on if it was deep)
+  gov performance
+  systemctl stop $CAMU >/dev/null 2>&1         # first: bringup.sh finds its camera by name
+  systemctl reset-failed $CAMU >/dev/null 2>&1
+  systemctl start --no-block $DOZE_UNITS
+  rm -f $SF
+}
+
+case "${1:-status}" in
+  doze|deep)
+    want=$1; cur=$(state)
+    if busy; then log "$want REFUSED: a mission is running"; exit 3; fi
+    [ "$cur" = "$want" ] && { echo "already $want"; exit 0; }
+    systemctl stop $REWAKE >/dev/null 2>&1
+    if [ "$cur" = deep ]; then power_on; fi       # deep -> doze
+    # self-heal restarts any fpms-* unit left 'failed' - and fpms-console exits with a traceback on SIGTERM (12-03
+    # 18:35 test: restarted 7 s into the doze). Pause it, stop, clear the failed marks, then let it watch again.
+    systemctl stop fpms-selfheal
+    systemctl stop $DOZE_UNITS                      # first: bringup.sh down kills its camera by name
+    systemctl reset-failed $DOZE_UNITS >/dev/null 2>&1
+    cam_alone_on
+    gov schedutil
+    if [ "$want" = deep ]; then
+      usb $LIDAR_PORT off; usb $CAM_PORT off       # self-heal stays paused: it would restart the silent LiDAR units
+    else
+      systemctl start fpms-selfheal
+    fi
+    setst $want
+    log "$want: stopped [$DOZE_UNITS], CPU schedutil, camera recognition alone$([ $want = deep ] && echo ', LiDAR + camera USB power OFF, self-heal paused')"
+    ;;
+  wake)
+    cur=$(state); [ "$cur" = awake ] && { echo "already awake"; exit 0; }
+    systemctl stop $REWAKE >/dev/null 2>&1
+    [ "$cur" = deep ] && power_on
+    [ "$cur" = waking ] && { usb $LIDAR_PORT on; usb $CAM_PORT on; systemctl start fpms-selfheal; }
+    full_wake
+    log "wake (button) from $cur: CPU performance, programs starting"
+    ;;
+  wake-mission)
+    cur=$(state); [ "$cur" = awake ] && exit 0
+    [ "$cur" = waking ] && exit 0
+    gov performance
+    [ "$cur" = deep ] && power_on
+    setst waking
+    systemctl reset-failed $REWAKE >/dev/null 2>&1
+    systemd-run --quiet --unit=$REWAKE /usr/local/bin/fpms-sleep rewake-after-mission
+    log "wake for a mission from $cur: CPU performance now$([ $cur = deep ] && echo ', LiDAR + camera on'); programs return after the run"
+    ;;
+  rewake-after-mission)
+    sleep 15
+    free=0
+    for _ in $(seq 1 450); do                       # up to ~15 min
+      if busy; then free=0; else free=$((free + 1)); fi
+      [ $free -ge 3 ] && break
+      sleep 2
+    done
+    [ "$(state)" = waking ] || exit 0               # a button changed it meanwhile
+    full_wake
+    log "run over: programs back, awake"
+    ;;
+  status)
+    s=$(state); t=$(since)
+    echo "$s${t:+ since $(date -d @$t '+%H:%M:%S')} | CPU $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor) | load $(cut -d' ' -f1 /proc/loadavg)"
+    ;;
+  *) echo "usage: fpms-sleep doze|deep|wake|status"; exit 2 ;;
+esac

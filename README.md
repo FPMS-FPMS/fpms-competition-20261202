@@ -90,3 +90,17 @@ Secrets scan before upload:
   - `web/panel_lidar.js` 54d84206 -> **81058b43** (button tooltip only).
   - Backups `.bak-20261203-m2ten`.
 - **Tests:** test_m2ten 13/13. With M2 set back to 300 s, every5 / offline / m2timer / neverrefuse give results identical to the live file. Not yet exercised by a real zone 2 alert.
+
+## 2026-12-03 18:45: Rover 2 SLEEP - DOZE / DEEP SLEEP / WAKE buttons (operator item 1: "Build both", "Only by a SLEEP button")
+- **Rover 2:** `/usr/local/bin/fpms-sleep` + `/usr/local/lib/fpms-sleep/wait_scan.py` (copies in `r2-system/sleep/`), plus `uhubctl` (apt).
+  - `run-m1` / `run-m2step` / `run-refill` call `fpms-sleep wake-mission` on `--go`.
+  - R2 commit 7b5281e, tag **R2-SLEEP-20261203**.
+- **DOZE:** stops what no mission uses (fpms-brain, Foxglove x2, recorder, old executor, teleop, fusion, dashboard, console). CPU to schedutil; camera recognition runs alone. SoC 66 -> 51 C.
+- **DEEP:** DOZE + USB power OFF for the LiDAR (hub 2-1 port 2) and camera (port 4), self-heal paused. SoC -> 56-58 C.
+- **Wake:** WAKE button, or ANY run (button or sensor). The stopped programs come back after the run. A reboot is always awake.
+- **Cortex:** `panel_mission.py` 5692ddb5 -> **af272fde** (act_sleep, a 10 s state poll thread, state()["sleep"]); `web/panel_lidar.js` 81058b43 -> **5d1ae02b** (3 buttons). Backups `.bak-20261203-sleep`. test_sleep 10/10; older tests identical to live.
+- **Proven live (operator: "continue with ur tests"):**
+  - M2 from DOZE: wheels armed 0.46 s after the start, sprayed, 22 mm from HOME, rc 0.
+  - M1 from DEEP: fresh scans 0.9 s after power-on, wheels armed 4.03 s, sprayed, 43 mm / +0.5 deg, rc 0.
+  - Both woke fully after the run, with 0 self-heal fixes.
+- **Not exercised:** a SENSOR-started run from sleep (zone sensors were unplugged). It uses the same run-* hook as the buttons.

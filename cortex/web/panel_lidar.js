@@ -130,6 +130,10 @@ export function mount(root, api = {}) {
   const bAuto = h('button', { text: 'SENSORS: --' });
   // 2026-12-02 operator: "add a button where I can reset the M2 5 minute timer for sensor"
   const bTimer = h('button', { text: 'RESET M2 TIMER', title: 'Clear the 10-min sensor timer for M2: the next zone 2 alert (or one still on) starts M2 at once. The tank count still applies.' });
+  // 2026-12-03 operator: sleep mode, "Build both", "Only by a SLEEP button". A mission start wakes it by itself.
+  const bDoze = h('button', { text: 'DOZE', title: 'Rover 2 dozes: stops navigation/mapping/recorders/viewers and slows the CPU. LiDAR, wheels, pose and the ready M1/M2 stay on - a zone alert or a mission button still drives at once.' });
+  const bDeep = h('button', { text: 'DEEP SLEEP', title: 'DOZE + LiDAR and camera power OFF (the LiDAR stops spinning). A zone alert or a mission button wakes it: ~4 s before it drives.' });
+  const bWake = h('button', { text: 'WAKE', title: 'Everything back on now.' });
   const bCam = h('button', { text: 'REFRESH CAMERA' });
   bCam.style.display = 'none';
   const msg = h('div', { class: 'runmsg' });
@@ -164,7 +168,7 @@ export function mount(root, api = {}) {
     ]),
     h('div', { class: 'side' }, [
       h('div', { class: 'card' }, [h('h3', { text: 'Run' }),
-        h('div', { class: 'runrow' }, [bStop, bM2, bM1, bFirewall, bRefill, bReset, bSetHome, bAuto, bTimer, bPre, bCam]   /* 2026-12-02: ROBOT READY removed; PRE-FLIGHT back 19:2x (works since 18:49, read-only ~3 s); RESET M2 TIMER added */),
+        h('div', { class: 'runrow' }, [bStop, bM2, bM1, bFirewall, bRefill, bReset, bSetHome, bAuto, bTimer, bDoze, bDeep, bWake, bPre, bCam]   /* 2026-12-02: ROBOT READY removed; PRE-FLIGHT back 19:2x (works since 18:49, read-only ~3 s); RESET M2 TIMER added */),
         prob.el, msg, preBox, autoWhy]),
       h('div', { class: 'card' }, [h('h3', { text: 'Status' }), h('div', { class: 'tags' }, [pRun, pHs, pBatt, pPose, pScan, pCam, pHome])]),
       h('div', { class: 'card' }, [h('h3', { text: 'Water' }), waterBig, waterLine, h('div', { style: 'margin-top:6px' }, [bTankFull])]),
@@ -219,6 +223,13 @@ export function mount(root, api = {}) {
     const r = await call('mission', 'sensor_reset', { mission: 'M2' });
     if (r) say_(r.detail || 'M2 timer reset');
   };
+  const sleepCall = async (mode, text) => { say_(text); const r = await call('mission', 'sleep', { mode }); if (r) say_(r.detail || mode); };
+  bDoze.onclick = () => sleepCall('doze', 'Rover 2 dozing...');
+  bDeep.onclick = () => {
+    if (!window.confirm('DEEP SLEEP Rover 2?\n\nLiDAR and camera power go OFF (the LiDAR stops spinning).\nA zone alert or a mission button still wakes it - about 4 s before it drives.')) return;
+    sleepCall('deep', 'Rover 2 going to deep sleep...');
+  };
+  bWake.onclick = () => sleepCall('wake', 'waking Rover 2...');
   bCam.onclick = () => {
     if (!window.confirm('The camera looks frozen.\n\nRefresh it by restarting the rover agent? That also drops the LiDAR for a few seconds.')) return;
     call('mission', 'restart', { unit: 'fpms-rover-agent' });
@@ -650,6 +661,13 @@ export function mount(root, api = {}) {
       const cdM2 = (sd.cooldown && sd.cooldown.M2) || 0;
       bTimer.textContent = 'RESET M2 TIMER' + (cdM2 > 0 ? ' (' + Math.floor(cdM2 / 60) + ':' + String(Math.floor(cdM2 % 60)).padStart(2, '0') + ')' : '');
       autoWhy.textContent = sd.status + ((sd.events || []).length ? '  ·  last: ' + sd.events[sd.events.length - 1] : '');
+    }
+    const sl = M.sleep;
+    if (sl) {
+      const st = sl.state || '?';
+      bDoze.className = st === 'doze' ? 'on' : ''; bDeep.className = st === 'deep' ? 'on' : '';
+      const mins = sl.since ? Math.max(0, Math.floor((Date.now() / 1000 - sl.since) / 60)) : null;
+      bWake.textContent = (st === 'awake' || st === '?') ? 'WAKE' : 'WAKE (' + (st === 'waking' ? 'waking after the run' : st + (mins !== null ? ' ' + mins + ' min' : '')) + ')';
     }
     const ms = M.mission || {};
     running = !!ms.running;

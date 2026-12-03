@@ -1057,6 +1057,43 @@ def _r2_warm_ready():
     return _R2W["ok"]
 
 
+_R2S = {"at": 0.0, "state": None, "since": None, "detail": ""}
+R2_SLEEP_POLL_S = 10.0
+
+
+def _r2_sleep_poll(force=False):
+    """2026-12-03 operator SLEEP buttons: Rover 2's sleep state = /run/fpms-sleep/state (absent = awake; a reboot is
+    always awake). Polled by its own daemon thread every R2_SLEEP_POLL_S, never from state()."""
+    now = time.time()
+    if not force and now - _R2S["at"] < R2_SLEEP_POLL_S:
+        return _R2S["state"]
+    _R2S["at"] = now
+    if not _r2_up():
+        _R2S.update(state=None, since=None)
+        return None
+    rc, out, _ = _ssh("cat /run/fpms-sleep/state 2>/dev/null || echo awake", secs=5, mux=True)
+    parts = ((out or "").strip().splitlines() or [""])[-1].split() if rc == 0 else []
+    if parts:
+        try:
+            since = float(parts[1]) if len(parts) > 1 else None
+        except ValueError:
+            since = None
+        _R2S.update(state=parts[0], since=since)
+    return _R2S["state"]
+
+
+def _r2_sleep_loop():
+    while True:
+        try:
+            _r2_sleep_poll()
+        except Exception:                     # noqa: BLE001
+            pass
+        time.sleep(R2_SLEEP_POLL_S)
+
+
+threading.Thread(target=_r2_sleep_loop, daemon=True, name="r2-sleep-poll").start()
+
+
 def _r1_cannot(pm=None):
     """(True, why) when Rover 1 cannot take zone 1 now, else (False, why). Reads Rover 1's panel_map."""
     pm = pm or sys.modules.get("cortex_panel_map")
@@ -1647,6 +1684,7 @@ def state() -> dict:
         "mission": RUN.snapshot(),
         "auto_refill": AUTO.snapshot(),
         "sensor_dispatch": ZD.snapshot(),
+        "sleep": {"state": _R2S["state"], "since": _R2S["since"], "detail": _R2S["detail"]},   # 2026-12-03 SLEEP
         "preflight": dict(_PF),
         "power": {
             # Surfaced as data so the UI cannot quietly render a button that
@@ -1870,6 +1908,26 @@ def act_arm(params):
     return {"ok": True, "detail": "arm -> %d" % angle, "angle": angle}
 
 
+def act_sleep(params):
+    """2026-12-03 operator ("Establish software sleep mode" - "Build both", "Only by a SLEEP button"): Rover 2 DOZE /
+    DEEP SLEEP / WAKE -> fpms-sleep on the rover. DOZE stops what no mission uses + CPU power-saving (a start costs
+    nothing extra); DEEP also cuts USB power to the LiDAR + camera (a start waits ~4 s for fresh scans). A mission start
+    - button or sensor - wakes it by itself (run-m1 / run-m2step / run-refill call `fpms-sleep wake-mission`)."""
+    mode = str(params.get("mode", "")).strip().lower()
+    if mode not in ("doze", "deep", "wake"):
+        return {"ok": False, "error": "mode must be doze, deep or wake"}
+    if mode != "wake" and RUN.running():
+        return {"ok": False, "error": "a mission is running - sleep after it ends"}
+    rc, out, err = _ssh("sudo -n /usr/local/bin/fpms-sleep %s" % mode, secs=45)
+    lines = (out or "").strip().splitlines()
+    detail = lines[-1] if lines else (err or "").strip()[-200:]
+    _R2S["detail"] = detail
+    _r2_sleep_poll(force=True)
+    if rc != 0:
+        return {"ok": False, "error": "%s failed (rc %d): %s" % (mode.upper(), rc, detail or "Rover 2 not answering")}
+    return {"ok": True, "detail": detail, "sleep": _R2S["state"]}
+
+
 def actions() -> dict:
     return {
         "start": act_start,
@@ -1883,4 +1941,5 @@ def actions() -> dict:
         "autorefill": act_autorefill,
         "tankfull": act_tankfull,
         "sensor_reset": act_sensor_reset,      # 2026-12-02 operator: RESET M2 TIMER
+        "sleep": act_sleep,                    # 2026-12-03 operator: DOZE / DEEP SLEEP / WAKE
     }
