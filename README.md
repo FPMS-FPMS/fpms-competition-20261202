@@ -61,3 +61,15 @@ Key live files (md5, first 8):
 Secrets scan before upload:
 - Private keys, GitHub/AWS/Google/Slack/OpenAI/Anthropic tokens, `password=` / `psk=` / `secret=` values, a stored sudo password: no hits in these files, in either rover's whole git history, or in Rover 1's uploaded byte archives. The only remaining matches are code variable names and library test vectors (`ecdsa`, `espsecure`).
 - The Wi-Fi template's passphrase is a placeholder.
+
+## 2026-12-03: Rover 2 takes its clock from the hub (operator-approved settings change, no mission code)
+- **Why:** the 15:55 M2 broke. Rover 2 has no running RTC, so it booted 18 h behind, and its internet time sync landed at 15:55:50, mid-run. Every LiDAR scan then looked 18 h old: "LiDAR silent", MISSION INCOMPLETE.
+  - That run ALSO had wheel stalls before the clock jump (95 mm in ~9 s; yesterday 718 mm in 4.5 s). Battery 12.3 V. Physical check pending.
+- **Hub:** `chrony` installed (it replaces systemd-timesyncd).
+  - `/etc/chrony/conf.d/fpms-net-server.conf` = `hub/etc-chrony/`: serves 192.168.50.0/24, and `local stratum 10` keeps serving without internet.
+- **Rover 2:** `/etc/systemd/timesyncd.conf.d/fpms-hub.conf` = `r2-system/etc-timesyncd/`: NTP=192.168.50.1, internet as fallback.
+- **Reboot test 16:07:** clock synced from 192.168.50.1 at 12.9 s after boot; the mission/LiDAR/fusion services started at 15.1 s.
+  - Not exercised: a cold start after hours powered off. Same mechanism, bigger step, still before 15 s.
+- **Undo:**
+  - Rover 2: `sudo rm /etc/systemd/timesyncd.conf.d/fpms-hub.conf; sudo systemctl restart systemd-timesyncd`.
+  - Hub: `sudo apt-get install systemd-timesyncd` (removes chrony).
