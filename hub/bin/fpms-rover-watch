@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""fpms-rover-watch - tell the operator when Rover 1 is up and streaming.
+
+Runs as a systemd USER service on the ground station so it has the desktop
+session, which is what notify-send needs.
+
+WHAT "CONNECTED" MEANS HERE
+----------------------------
+Not "it pings". A rover that answers ICMP but whose ROS stack has not come up
+yet is not something you can open the Cortex on - notifying then trains the
+operator to ignore the notification. So the test is that **rosbridge accepts a
+TCP connection on 9090**, which only happens once the ROS stack is actually
+running and publishing.
+
+It is deliberately edge-triggered with hysteresis: one notification per
+transition, and a drop has to persist for several polls before it counts. WiFi
+blips, and a notification that fires every time a packet is lost is noise.
+
+2026-11-10 FALSE "Rover 1 connected ... is streaming" at 16:31:30 while Rover 1 was OFF: one bare TCP connect to
+fpms1.local:9090 succeeded for one poll (no DHCP, no station on the hotspot). A bare connect proves only that
+SOMETHING accepted on that address. Now "up" needs (1) two polls in a row, (2) the device at that address to be
+ROVER 1's Wi-Fi card (ARP MAC), (3) a real rosbridge WebSocket handshake (HTTP 101). Anything else answering is
+logged with its MAC, never announced. The first pass is silent (no "disconnected" pop-up at laptop boot).
+"""
+
+import base64
+
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+HOST = os.environ.get("FPMS_ROVER_HOST", "fpms1.local")
+ROVER1_MAC = os.environ.get("FPMS_ROVER1_MAC", "8c:cd:fe:09:3f:2c").lower()   # Rover 1's Wi-Fi (dnsmasq lease)
+UPS_BEFORE_UP = 2
+DRY = "--dry" in sys.argv          # print instead of notify / open Cortex (tests)
+ROSBRIDGE_PORT = 9090
+POLL_SECS = 5.0
+# A single failed poll is a wifi blip, not a disconnect.
+MISSES_BEFORE_DOWN = 3
+
+
+def streaming() -> bool:
+    """True when rosbridge answers - i.e. the ROS stack is actually up."""
+    try:
+        with socket.create_connection((HOST, ROSBRIDGE_PORT), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def verify():
+    """(True, detail) only if the answer really is Rover 1's rosbridge. Called on the way UP only - a WebSocket
+    handshake makes rosbridge create (and log) a client, so it is not done every poll."""
+    try:
+        ip = socket.getaddrinfo(HOST, ROSBRIDGE_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except OSError as exc:
+        return False, "cannot resolve %s (%s)" % (HOST, exc)
+    try:
+        key = base64.b64encode(os.urandom(16)).decode()
+        with socket.create_connection((ip, ROSBRIDGE_PORT), timeout=3) as s:
+            s.settimeout(3)
+            s.sendall(("GET / HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (ip, ROSBRIDGE_PORT, key)).encode())
+            first = s.recv(256).split(b"\r\n", 1)[0].decode("latin-1", "replace")
+    except OSError as exc:
+        return False, "%s:%d dropped the handshake (%s)" % (ip, ROSBRIDGE_PORT, exc)
+    mac = ""
+    try:
+        out = subprocess.run(["ip", "neigh", "show", ip], capture_output=True, text=True, timeout=3).stdout
+        m = re.search(r"lladdr ([0-9a-f:]{17})", out)
+        mac = m.group(1) if m else ""
+    except Exception:                                       # noqa: BLE001
+        pass
+    if ROVER1_MAC and mac != ROVER1_MAC:
+        return False, "%s:%d answered (%s) but the device is %s, not Rover 1 (%s)" % (
+            ip, ROSBRIDGE_PORT, first or "no reply", mac or "not on the local network", ROVER1_MAC)
+    if " 101 " not in first + " ":
+        return False, "%s:%d (Rover 1) answered '%s', not a rosbridge handshake - stack not up yet" % (ip, ROSBRIDGE_PORT, first)
+    return True, "%s (%s) rosbridge answered: %s" % (ip, mac, first)
+
+
+def notify(title: str, body: str, urgency: str = "normal", icon: str = "network-wireless"):
+    if DRY:
+        print("DRY notify: %s | %s" % (title, body), flush=True)
+        return
+    env = dict(os.environ)
+    env.setdefault("DISPLAY", ":0.0")
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS",
+                   f"unix:path=/run/user/{os.getuid()}/bus")
+    try:
+        subprocess.run(
+            ["notify-send", "--urgency", urgency, "--icon", icon,
+             "--expire-time", "15000", "--app-name", "FPMS", title, body],
+            env=env, timeout=10, check=False)
+    except Exception as exc:                                # noqa: BLE001
+        print(f"notify failed: {exc}", file=sys.stderr, flush=True)
+
+
+def open_cortex():
+    """Open Cortex on the Map tab (cortex-open reopens it if already open)."""
+    if DRY:
+        print("DRY open cortex", flush=True)
+        return
+    env = dict(os.environ)
+    env.setdefault("DISPLAY", ":0.0")
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS",
+                   f"unix:path=/run/user/{os.getuid()}/bus")
+    try:
+        # Its own transient unit: a child of THIS service is killed whenever
+        # the watcher restarts, taking the Cortex window with it.
+        subprocess.run(["systemd-run", "--user", "--quiet", "--collect",
+                        os.path.expanduser("~/.local/bin/cortex-open"), "map"],
+                       env=env, timeout=10, check=False)
+    except Exception as exc:                                # noqa: BLE001
+        print(f"open cortex failed: {exc}", file=sys.stderr, flush=True)
+
+
+def main():
+    up = None            # None = first pass: the starting state is learned silently
+    misses = ups = 0
+    last_odd = 0.0
+    while True:
+        if streaming():
+            misses = 0
+            ups += 1
+            if up is not True and ups >= UPS_BEFORE_UP:
+                ok, detail = verify()
+                if ok:
+                    notify("Rover 1 connected",
+                           f"{HOST} is streaming. Opening Cortex.",
+                           urgency="critical", icon="network-wireless")
+                    open_cortex()
+                    print(f"[{time.strftime('%H:%M:%S')}] rover connected - {detail}", flush=True)
+                    up = True
+                else:
+                    ups = 0
+                    if time.time() - last_odd > 60:
+                        print(f"[{time.strftime('%H:%M:%S')}] NOT announced: {detail}", flush=True)
+                        last_odd = time.time()
+        else:
+            ups = 0
+            misses += 1
+            if up is None and misses >= MISSES_BEFORE_DOWN:
+                print(f"[{time.strftime('%H:%M:%S')}] rover not streaming (start-up state, not announced)", flush=True)
+                up = False
+            elif up is True and misses >= MISSES_BEFORE_DOWN:
+                # Not "critical": the rover being off is a normal state, and
+                # there is no remote power-on to act on anyway.
+                notify("Rover 1 disconnected",
+                       f"{HOST} is no longer streaming.",
+                       urgency="normal", icon="network-offline")
+                print(f"[{time.strftime('%H:%M:%S')}] rover disconnected", flush=True)
+                up = False
+        time.sleep(POLL_SECS)
+
+
+if __name__ == "__main__":
+    main()

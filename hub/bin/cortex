@@ -1,0 +1,10 @@
+#!/bin/bash
+# cortex - open FPMS Cortex as its OWN application window (no browser UI).
+# The taskbar's "FPMS Cortex" (~/.local/share/applications/fpms.desktop) runs
+# this. It hands straight to the installed launcher, which starts the backend
+# on :8770 if it is not running and opens the app window (class FPMS-Cortex).
+#
+# The old staging-tree shim was retired 2026-09-27 (Cortex now runs from
+# /usr/local/lib/fpms/cortex) - and retiring it left the taskbar button
+# pointing at nothing, so it silently failed to open until 2026-09-30.
+exec /usr/local/bin/fpms-app "$@"

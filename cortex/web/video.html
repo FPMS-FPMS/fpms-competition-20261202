@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPMS Rover Video</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+  #wrap { position: fixed; inset: 0; display: grid; place-items: center; }
+  #stage { position: relative; height: 100vh; aspect-ratio: 4 / 3; max-width: 100vw; }
+  #cam, #ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #cam { object-fit: contain; background: #000; }
+  #bar { position: fixed; left: 24px; top: 18px; display: flex; gap: 12px; align-items: center;
+         font: 700 22px system-ui; color: #e6e9f0; text-shadow: 0 2px 6px #000; letter-spacing: .06em; }
+  #bar .dot { width: 14px; height: 14px; border-radius: 50%; background: #f87171; box-shadow: 0 0 10px #f87171; }
+  #bar.live .dot { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+  #sees { position: fixed; left: 24px; bottom: 18px; right: 24px; font: 600 20px system-ui; color: #e6e9f0;
+          text-shadow: 0 2px 6px #000; }
+  #wait { position: fixed; inset: 0; display: grid; place-items: center; color: #8b93a7; font: 600 28px system-ui; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage"><img id="cam" alt="FPMS rover camera"><canvas id="ov"></canvas></div></div>
+<div id="bar"><span class="dot"></span><span id="title">FPMS ROVER 2 · LIVE CAMERA</span></div>
+<div id="sees"></div>
+<div id="wait">Waiting for the rover camera…</div>
+<script type="module">
+// Full-screen live R2 camera for the second monitor (2026-10-01, school demo).
+// Same feed + LiDAR/camera fusion labels as the Cortex LiDAR tab.
+import { connect, subscribe } from './ros.js';
+const CAM = 'http://192.168.50.105:8095/api/camera/frame.jpg';
+const img = document.getElementById('cam'), ov = document.getElementById('ov');
+const bar = document.getElementById('bar'), sees = document.getElementById('sees'), wait = document.getElementById('wait');
+const COL = { plant: '#4ade80', obstacle: '#fb923c', person: '#f87171', water: '#38bdf8', object: '#cbd5e1' };
+let fused = null, fusedAt = 0, t = null;
+function next(ms) { clearTimeout(t); t = setTimeout(() => { img.src = CAM + '?t=' + Date.now(); }, ms); }
+img.onload = () => { bar.classList.add('live'); wait.style.display = 'none'; draw(); next(120); };
+img.onerror = () => { bar.classList.remove('live'); wait.style.display = ''; sees.textContent = ''; next(2000); };
+function draw() {
+  const r = ov.getBoundingClientRect(), d = devicePixelRatio || 1;
+  ov.width = r.width * d; ov.height = r.height * d;
+  const g = ov.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  if (!fused || Date.now() - fusedAt > 2500) { sees.textContent = ''; return; }
+  const sx = r.width / (fused.w || 640), sy = r.height / (fused.h || 480);
+  g.font = '700 20px system-ui'; g.textBaseline = 'top';
+  const names = [];
+  for (const o of fused.objects || []) {
+    const [x1, y1, x2, y2] = o.box, c = COL[o.kind] || '#fff';
+    g.strokeStyle = c; g.lineWidth = 4; g.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+    const label = o.label + (o.range_mm ? ' ' + (o.range_mm / 1000).toFixed(2) + ' m' : '');
+    const w = g.measureText(label).width + 14, x = Math.min(Math.max(0, x1 * sx), r.width - w), y = Math.max(0, y1 * sy - 30);
+    g.fillStyle = 'rgba(5,8,14,.8)'; g.fillRect(x, y, w, 28); g.fillStyle = c; g.fillText(label, x + 7, y + 4);
+    names.push(label);
+  }
+  sees.textContent = names.length ? 'Rover sees: ' + names.join('  ·  ') : '';
+}
+next(0);
+(async () => {
+  for (;;) {
+    try {
+      const { ROSLIB, ros } = await connect('ws://192.168.50.105:9090', () => {});
+      subscribe(ROSLIB, ros, '/fpms/camera/fused', 'std_msgs/msg/String', (m) => {
+        try { fused = JSON.parse(m.data); fusedAt = Date.now(); } catch (e) { /* ignore */ }
+      });
+      return;
+    } catch (e) { await new Promise((r) => setTimeout(r, 3000)); }
+  }
+})();
+</script>
+</body>
+</html>

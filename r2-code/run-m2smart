@@ -1,0 +1,13 @@
+#!/bin/bash
+# M2 SMART - live reroute out, dashboard pose, adaptive speed/power, reroute
+# home. SEPARATE from Run M1 / Run M2 (the demo buttons). 2026-09-30.
+#   run-m2smart        plan only - drives nothing
+#   run-m2smart --go   do it
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+cd "$HOME/fpms_rover2" || exit 1
+case "$1" in
+  --go) shift; exec python3 -u scripts/m2_smart.py --run "$@" ;;
+  *)    exec python3 -u scripts/m2_smart.py "$@" ;;
+esac

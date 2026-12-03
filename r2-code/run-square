@@ -1,0 +1,17 @@
+#!/bin/bash
+# Square up against FIXED LANDMARKS, not the rover's own turn count.
+#   run-square            measure only - how far from square is it?
+#   run-square --go       turn until the landmarks say square (within 1 deg);
+#                         if cramped, creeps forward up to 150 mm first
+#   run-square --record   the rover IS square in the box now: save the landmarks
+# Why: an integrated heading cannot see its own error. On 2026-09-27 the stack
+# said SQUARED UP at +89.8 while the landmarks showed ~95. See square_up.py.
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+cd "$HOME/fpms_rover2" || exit 1
+case "$1" in
+  --go)     shift; exec python3 -u scripts/square_up.py --run --make-room 150 "$@" ;;
+  --record) shift; exec python3 -u scripts/square_up.py --record "$@" ;;
+  *)        exec python3 -u scripts/square_up.py "$@" ;;
+esac

@@ -1,0 +1,20 @@
+[Unit]
+Description=FPMS Rover 2 warm M2: pre-loaded, waits for Run M2 (2026-12-01, under-1-second starts)
+After=fpms-rover-agent.service fpms-lidar-ros.service fpms-waterd.service
+Wants=fpms-rover-agent.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+Environment=HOME=/home/ubuntu
+# one mission per process: it exits when the mission ends and systemd pre-loads the next one
+ExecStart=/home/ubuntu/run-m2step --warm-service
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

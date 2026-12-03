@@ -1,0 +1,23 @@
+#!/bin/bash
+# fpms-hub [start|stop|url|pin|status]
+c=${1:-status}
+# 2026-11-20: the tunnel starts at every boot and its quick-tunnel address changes each start - read the address the
+# RUNNING tunnel got from its own log (and keep the url file current), instead of trusting the file
+cur_url() {
+  local since u
+  since=$(systemctl --user show fpms-hub-tunnel -p ActiveEnterTimestamp --value)
+  [ -n "$since" ] && systemctl --user is-active -q fpms-hub-tunnel || return 1
+  u=$(journalctl --user -u fpms-hub-tunnel --since "$since" --no-pager 2>/dev/null | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | grep -v "api\." | tail -1)
+  [ -n "$u" ] || return 1
+  echo "$u/hub/" | tee ~/.config/fpms-hub/url
+}
+case $c in
+ start) systemctl --user enable --now fpms-hub.service
+        systemctl --user restart fpms-hub-tunnel.service
+        for i in $(seq 40); do u=$(journalctl --user -u fpms-hub-tunnel --since "-90sec" --no-pager | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | grep -v "api\." | tail -1); [ -n "$u" ] && break; sleep 1; done
+        echo "$u/hub/" | tee ~/.config/fpms-hub/url;;
+ stop)  systemctl --user stop fpms-hub-tunnel.service; echo "tunnel closed (hub still on localhost:8780)";;
+ url)   cur_url || cat ~/.config/fpms-hub/url;;
+ pin)   cat ~/.config/fpms-hub/pin;;
+ *)     systemctl --user is-active fpms-hub fpms-hub-tunnel; cur_url || cat ~/.config/fpms-hub/url 2>/dev/null;;
+esac

@@ -1,0 +1,42 @@
+#!/bin/bash
+# M2 step by step: the PROVEN outbound (unchanged), then RETRACE the same path
+# home - clear by construction, wherever the obstacle box is. 2026-09-30.
+#   run-m2step          plan only - drives nothing
+#   run-m2step --go     do it
+# 2026-12-02 step 1: ROS's setup.bash costs ~0.26 s (measured). The warm hand-off (--go) needs none of it - the warm
+# M2 already runs with it - so it is sourced only where python talks ROS: the warm service, a cold start, plan runs.
+ros_env() { source /opt/ros/humble/setup.bash; }
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+export FPMS_TURN_SPIN_SPEED="${FPMS_TURN_SPIN_SPEED:-80}"  # 2026-11-27 operator: turns too fast, spin 100->80 (slower, less overshoot/coast)
+export M2_FINAL_STANDOFF_MM="${M2_FINAL_STANDOFF_MM:-390}"  # 2026-11-28 op: 100mm less close to tree
+export FPMS_SPRAY_MS="${FPMS_SPRAY_MS:-1500}"  # 2026-11-28 op: faster spray 3000->1500
+export FPMS_SPRAY_HOLD_S="${FPMS_SPRAY_HOLD_S:-0.5}"  # 2026-11-28 op: shorter hold 2.0->0.5
+# 2026-10-29 operator: "restore the working M2" -> ROVER2-FLAWLESS-20261027 code, own copy
+cd "$HOME/m2-flawless/fpms_rover2" || exit 1
+case "$1" in
+  # 2026-12-01 WARM START (operator: "under a second mission starts"): fpms-m2-warm.service keeps an M2 pre-loaded.
+  # --go hands it the go via m2_warm_client.py; exit 99 = none ready -> the normal cold start. FPMS_M2_COLD=1 forces cold.
+  --warm-service) ros_env; exec python3 -u scripts/m2_run.py --run --warm "$HOME/.m2warm" ;;
+  --go) shift
+        # 2026-12-02 roadmap step 2 part 4 SWITCH: ~/.fpms_m2_simple present = the STRIPPED M2 (m1_simple.py --target M2:
+        # find the tree live - map coordinate + camera + IMU, scripts/m2_finder.py - then M1 SIMPLE's A* there, close-in,
+        # spray, reverse back to where it started, square up). Absent = the proven M2 below, unchanged (the default).
+        # Flip it on the hub: rover2 m2mode simple / rover2 m2mode proven. No warm start for it (cold, same release).
+        if [ -f "$HOME/.fpms_m2_simple" ]; then
+          { ros_env
+            if [ -n "${FPMS_RELEASE+x}" ]; then python3 -u "$HOME/fpms_rover2/scripts/ready.py" --release $FPMS_RELEASE || exit $?; fi
+            echo "(M2 SIMPLE - the stripped M2: find the tree live, A* there, spray, reverse back to the start)"
+            python3 -u scripts/m1_simple.py --run --target M2 "$@"; } 2>&1 | tee ~/m2-last.log; exit ${PIPESTATUS[0]}
+        fi
+        [ $# -gt 0 ] && export FPMS_M2_COLD=1      # extra args: only the cold path honours them
+        { python3 -u scripts/m2_warm_client.py; rc=$?
+          if [ $rc -eq 99 ]; then
+            ros_env
+            # 2026-12-02 step 1: Cortex passes FPMS_RELEASE ("--pose MM DEG --reset MODE") instead of running ready.py
+            # --release before every start; the warm M2 does it from what it holds. A cold start runs the real one.
+            if [ -n "${FPMS_RELEASE+x}" ]; then python3 -u "$HOME/fpms_rover2/scripts/ready.py" --release $FPMS_RELEASE || exit $?; fi
+            echo "(no warm M2 ready - cold start)"; python3 -u scripts/m2_run.py --run "$@"; rc=$?; fi
+          exit $rc; } 2>&1 | tee ~/m2-last.log; exit ${PIPESTATUS[0]} ;;
+  *)    ros_env; exec python3 -u scripts/m2_run.py "$@" ;;
+esac

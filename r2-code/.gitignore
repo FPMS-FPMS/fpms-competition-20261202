@@ -1,0 +1,125 @@
+/*
+!.gitignore
+!fpms_phase6_run.py
+!INTERNATIONALS_ROVER2.py
+# the live mission executor fpms-missions.service runs
+!fpms_missions.py
+
+# --- water subsystem (ESP32-S3 spray + refill + level sensor) ---
+!water/
+!water/fpms_water/
+!water/pio_water/
+!water/fpms_water/fpms_water.ino
+!water/waterd.py
+!water/watertool.py
+!water/patch_phase6.py
+!water/pintest.sh
+!water/flash.sh
+!water/SETUP.md
+!water/pio_water/platformio.ini
+!fpms_phase6_water.py
+# build artifacts and runtime state regenerate; keep them out
+water/pio_water/.pio/
+water/__pycache__/
+water/bin_tinyusb/
+water/waterd.log
+water/water_port
+water/WATER_FAULT
+!HANDOFF.md
+
+# --- NAV2 (live LiDAR localisation + replanning navigation) ---
+!nav/
+!nav/tools/
+!nav/NAV2.md
+!nav/tools/fpms_localise.py
+!nav/tools/fpms_nav2.py
+!nav/tools/nav2_block.py
+!nav/tools/patch_nav2.py
+!nav/tools/deploy_nav2.sh
+!nav/tools/test_localise.py
+!nav/tools/test_nav2_sim.py
+!nav/tools/lidar_capture.py
+!nav/tools/scan_view.py
+!fpms_phase6_nav2.py
+# captured scans and generated state regenerate; keep them out
+nav/data/
+nav/__pycache__/
+nav/tools/__pycache__/
+nav/fpms_phase6_run.before_nav2.py
+nav/tools/cmp.py
+nav/tools/probe_goal.py
+!nav/tools/patch_spray.py
+!nav/tools/verify_in_box.py
+!fpms_phase6_spray.py
+!INTERNATIONALS_ROVER2_prespray_8dc5b4c3.py
+!nav/tools/fpms_nav3.py
+!nav/tools/nav3_block.py
+!nav/tools/patch_nav3.py
+!fpms_phase6_nav3.py
+nav/run.before_nav3.py
+!nav/tools/patch_astar.py
+!fpms_phase6_astar.py
+!nav/tools/fpms_core.py
+!nav/tools/core_block.py
+!nav/tools/patch_core.py
+!nav/tools/test_core.py
+!nav/tools/add_edit_f.py
+!fpms_rover2_fixed.py
+!nav/tools/add_minlegs.py
+!nav/tools/add_threeleg.py
+!nav/tools/add_edit_g.py
+!nav/tools/add_smart.py
+!nav/tools/add_localise.py
+!nav/tools/add_growth.py
+fpms_brain/logs/
+
+# --- added 2026-08-25: this file is a WHITELIST, so anything not listed here
+# is silently skipped by `git add -A`. That is how WATER_CALIBRATION.md - the
+# only record of the first valid full-tank calibration, which otherwise exists
+# solely in the ESP32 NVS - sat untracked while a commit claimed to add it.
+!WATER_CALIBRATION.md
+!fpms-brain.service
+!fpms-dashboard.service
+!.fpms_gyro_bias.json
+!.fpms_teleop_origin.json
+!KEEP/
+!KEEP/**
+
+# --- added 2026-08-25: the ROS brain. fpms_brain/ was NEVER whitelisted, so
+# every file added to it since it was created was silently skipped by
+#  - make_keepout.py, build_room_map.py, anchor_and_go.sh and the
+# keepout mask among them. Only files that were already tracked kept being
+# committed, which is why the omission looked like nothing was wrong.
+# This is the second time this trap has bitten (see WATER_CALIBRATION.md
+# above). Anything new under fpms_brain/ needs no further action now.
+!fpms_brain/
+!fpms_brain/**
+# ...except what genuinely regenerates:
+fpms_brain/logs/
+fpms_brain/__pycache__/
+fpms_brain/room_map.pgm
+fpms_brain/room_map.yaml
+
+# --- added 2026-09-04: the autonomy stack. THIRD time this trap has bitten
+# (see WATER_CALIBRATION.md and fpms_brain/ above). This file is a WHITELIST:
+# `/*` ignores everything, so a new top-level directory is silently skipped by
+# `git add -A` and a commit will happily claim to have added it. git only
+# warned this time because the directory was named explicitly.
+!fpms_rover2/
+!fpms_rover2/**
+# ...except what regenerates:
+fpms_rover2/__pycache__/
+fpms_rover2/**/__pycache__/
+
+# --- added 2026-09-04: the live-replanner variant
+!FPMSM2PERFECT/
+!FPMSM2PERFECT/**
+FPMSM2PERFECT/__pycache__/
+FPMSM2PERFECT/**/__pycache__/
+!/run-m2
+!/run-refill
+!/run-live
+!/run-square
+!/run-m1
+!/run-m2step
+!/run-m2smart

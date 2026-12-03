@@ -1,0 +1,12 @@
+[Unit]
+Description=FPMS keep Rover 2 on FPMS_Net while powered (reconnect backstop)
+After=netplan-wpa-wlan0.service systemd-networkd.service
+
+[Service]
+Type=simple
+ExecStart=/home/ubuntu/fpms_rover2/scripts/wifi_watchdog.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

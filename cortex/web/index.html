@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPMS</title>
+<style>
+/* The whole look lives here. No framework: on a 2-core machine every byte of
+   CSS framework is parse time paid before the first frame, for layout this
+   file does in 200 lines.
+
+   MOTION RULES, and they are not style preferences:
+   - Only `transform` and `opacity` are animated. Both are handed to the
+     compositor. Animating width/height/top/left/box-shadow/filter on this
+     part forces layout or paint on one of two cores that is also running
+     ROS, and it is visible.
+   - `color` is animated in exactly one place: HUD digits and their labels.
+     That is paint-only on a ~4-character inline box and is what makes 92 °C
+     read differently from 49 °C without a second element.
+   - `filter` appears nowhere in an animation and nowhere on a large element.
+     The previous `body.offline #stage{filter:grayscale(.4)}` was removed for
+     this reason -- it promoted the whole stage to a filtered layer and made
+     the last-known numbers harder to read, which is the opposite of what
+     losing the backend should do.
+   - Durations are short on purpose. 120-180 ms reads as a machine
+     responding; 300 ms reads as a website. */
+:root{
+  --bg:#8fcf5f; --panel:#e6f4cf; --panel2:#dbecc0; --line:#a9cf86;
+  /* The two accents. They are named for their ROLE, not their hue, because
+     they have now been three different hues and every rename cost a sweep of
+     thirty files. --orange and --cyan remain as aliases: sixteen panels and
+     two renderers still say var(--orange), and a rename that has to land
+     everywhere at once is a rename that lands wrong somewhere. */
+  --accent:#3f7d54;        /* forest green - the thing you are meant to act on */
+  --accent2:#a6692f;       /* brown - live, informational, secondary */
+  --accent-dim:#c0d8c6; --accent2-dim:#e4cdac;
+  --orange:var(--accent); --cyan:var(--accent2);
+  --text:#2c3a24; --muted:#617054;
+  --ok:#0ca678; --warn:#c7870a; --bad:#e03e63;
+  --rail:78px; --topbar:46px;
+
+  /* one spacing rhythm, so twelve panels line up with each other */
+  --s1:4px; --s2:8px; --s3:14px; --s4:18px; --s5:26px;
+
+  /* one motion vocabulary */
+  --t-snap:110ms;   /* something left */
+  --t-fast:150ms;   /* something arrived */
+  --t-mid:180ms;    /* something moved across the screen */
+  --e:cubic-bezier(.2,.75,.25,1);
+  --e-out:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+    background:linear-gradient(165deg,#b5e483 0%,#6fb83f 55%,#4e9b2f 100%); color:var(--text);
+  font:14px/1.45 Inter,"DejaVu Sans",system-ui,sans-serif;
+  overflow:hidden; -webkit-font-smoothing:antialiased;
+}
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+#shell{position:relative;z-index:1;height:100%;display:grid;
+       grid-template-columns:var(--rail) 1fr;grid-template-rows:var(--topbar) 1fr}
+
+/* Keyboard focus is a first-class state, not an afterthought: this app is
+   driven with a trackpad on a bench and with a keyboard over ssh -X. */
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px}
+
+/* ---- title bar ------------------------------------------------------- */
+#top{grid-column:1/3;display:flex;align-items:center;gap:var(--s4);padding:0 16px;
+     border-bottom:1px solid var(--line);
+     background:linear-gradient(180deg,rgba(237,238,247,.97),rgba(248,249,252,.94))}
+#brand{font-weight:700;letter-spacing:.14em;font-size:13px;white-space:nowrap;
+       background:linear-gradient(90deg,var(--orange),var(--cyan));
+       -webkit-background-clip:text;background-clip:text;color:transparent}
+#brand small{letter-spacing:.28em;color:var(--muted);
+             -webkit-text-fill-color:var(--muted);font-weight:500;margin-left:var(--s2)}
+.hud{margin-left:auto;display:flex;gap:var(--s4);align-items:center;flex-wrap:nowrap;
+     font-variant-numeric:tabular-nums}
+.hud-item{display:flex;flex-direction:column;line-height:1.1;gap:2px}
+.hud .k{font-size:9px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;
+        transition:color var(--t-fast) linear}
+.hud .row{display:flex;align-items:flex-end;gap:6px}
+.hud .v{font-size:15px;font-weight:600;min-width:2.4em;color:var(--cyan);
+        white-space:nowrap;
+        /* the only animated colour in the app; see the note at the top */
+        transition:color 260ms linear}
+.hud .spark{display:block;opacity:.95}
+/* Level -> meaning. This part throttles at 95 °C and the package sits near it
+   under sustained load, so `crit` is a real state, not decoration. */
+/* Written with two classes on purpose. `.hud .v` above is specificity 0-2-0;
+   a bare `.lv-warn` is 0-1-0 and would silently lose, so every figure would
+   render cyan whatever it was measuring. This was caught in the fixture. */
+.lv-idle,.v.lv-idle,.stat-value.lv-idle{color:var(--muted)}
+.lv-ok,.v.lv-ok{color:var(--cyan)}
+.lv-warn,.v.lv-warn,.stat-value.lv-warn{color:var(--warn)}
+.lv-bad,.v.lv-bad,.stat-value.lv-bad{color:var(--bad)}
+.lv-crit,.v.lv-crit,.stat-value.lv-crit{color:var(--bad);
+  animation:critpulse 1.1s var(--e) infinite}
+/* A nominal headline figure stays white: colour is reserved for "look at
+   this", so four cyan cards would spend it on nothing. */
+.stat-value.lv-ok{color:var(--text)}
+@keyframes critpulse{
+  0%,100%{transform:scale(1);opacity:1}
+  50%{transform:scale(1.07);opacity:.72}
+}
+#linkdot,.linkdot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:0 0 auto;
+         box-shadow:0 0 8px currentColor;transition:background-color var(--t-fast) linear}
+/* Three link states that must not look alike: not connected yet, live, lost. */
+body.nodata #linkdot{animation:seek 1.4s ease-in-out infinite}
+body.offline #linkdot{animation:fault .7s steps(2,end) infinite}
+@keyframes seek{0%,100%{transform:scale(.7);opacity:.45}50%{transform:scale(1.25);opacity:1}}
+@keyframes fault{0%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.25}100%{transform:scale(1);opacity:1}}
+
+/* ---- rail ------------------------------------------------------------ */
+#rail{border-right:1px solid var(--line);background:rgba(238,240,247,.94);
+      display:flex;flex-direction:column;padding:var(--s2) 0;gap:2px;overflow-y:auto;
+      position:relative;scrollbar-width:none}
+#rail::-webkit-scrollbar{width:0}
+.rail-item{appearance:none;border:0;background:transparent;color:var(--muted);
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:9px 2px;cursor:pointer;font:inherit;font-size:9px;
+  letter-spacing:.06em;position:relative;
+  transition:color var(--t-snap) linear,background-color var(--t-snap) linear}
+.rail-item .glyph{font-size:17px;line-height:1;display:block;
+  transition:transform var(--t-fast) var(--e-out)}
+.rail-item:hover{color:var(--text);background:rgba(166,105,47,.06)}
+.rail-item:hover .glyph{transform:translateY(-1px) scale(1.08)}
+.rail-item:active .glyph{transform:scale(.92)}
+.rail-item.active{color:var(--orange)}
+.rail-item.active .glyph{transform:scale(1.06)}
+.rail-item:focus-visible{outline-offset:-3px}
+/* ONE marker for the whole rail, moved with transform. Twelve ::before rules
+   toggling `background` would repaint two items per switch; this moves a
+   single 2px layer on the compositor and is why the rail, the stage and the
+   marker feel like one gesture instead of three. */
+#railmark,.railmark{position:absolute;left:0;top:0;width:2px;height:0;border-radius:0 2px 2px 0;
+  background:var(--orange);box-shadow:0 0 10px var(--orange);
+  transform:translateY(0);opacity:0;pointer-events:none;
+  transition:transform var(--t-mid) var(--e),opacity var(--t-snap) linear}
+#railmark.on,.railmark.on{opacity:1}
+
+/* ---- stage ----------------------------------------------------------- */
+#stage{padding:var(--s4);overflow:auto;
+  transition:opacity var(--t-fast) linear,transform var(--t-fast) var(--e-out)}
+/* The panel swap. Leaves down and out fast, arrives from slightly above:
+   direction carries "this replaced that" without a slow crossfade.
+   The bare class forms are here so a PANEL can run the same transition on its
+   own sub-views with motion.js's enter()/exit() and no extra CSS: add `.anim`
+   for the transition, then toggle `.is-entering` / `.is-leaving`. The
+   #stage-qualified forms exist only because `#stage{transition:...}` above is
+   an id selector and would otherwise outrank `transition:none`. */
+.anim{transition:opacity var(--t-fast) linear,transform var(--t-fast) var(--e-out)}
+#stage.is-leaving,.is-leaving{opacity:0;transform:translateY(5px);
+  transition-duration:var(--t-snap);will-change:transform,opacity}
+#stage.is-entering,.is-entering{opacity:0;transform:translateY(-7px);transition:none;
+  will-change:transform,opacity}
+#stage::-webkit-scrollbar{width:9px}
+#stage::-webkit-scrollbar-track{background:transparent}
+#stage::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px;
+  border:2px solid transparent;background-clip:padding-box}
+#stage::-webkit-scrollbar-thumb:hover{background:#c6d6b1;background-clip:padding-box}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--s3)}
+.card{background:rgba(244,249,236,.85);border:1px solid var(--line);
+      border-radius:10px;padding:var(--s3) 16px}
+.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.14em;
+         text-transform:uppercase;color:var(--cyan);font-weight:600}
+.stat-label{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+/* No colour transition on the 30 px figures: a colour change repaints the
+   whole glyph run, and these are the largest text in the app. The 15 px HUD
+   digits transition; these switch. */
+.stat-value{font-size:30px;font-weight:600;margin:var(--s1) 0 2px;
+            font-variant-numeric:tabular-nums}
+.stat-spark{display:block;width:100%;height:38px;margin-top:var(--s2);opacity:.9}
+.muted{color:var(--muted)} .small{font-size:11px}
+.mono{font-variant-numeric:tabular-nums}
+
+/* Shared controls, so every panel looks like one product rather than twelve. */
+.btn{appearance:none;border:1px solid var(--line);background:rgba(223,233,211,.5);
+     color:var(--text);border-radius:7px;padding:var(--s2) var(--s3);font:inherit;
+     font-size:12px;cursor:pointer;
+     transition:border-color var(--t-snap) linear,background-color var(--t-snap) linear,
+                color var(--t-snap) linear,transform var(--t-snap) var(--e-out)}
+.btn:hover{border-color:var(--cyan);background:rgba(166,105,47,.10)}
+.btn:active{transform:translateY(1px) scale(.985)}
+.btn.primary{border-color:var(--orange);color:var(--orange)}
+.btn.primary:hover{background:rgba(63,125,84,.12)}
+.btn.danger{border-color:var(--bad);color:var(--bad)}
+.btn.danger:hover{background:rgba(255,92,138,.12)}
+/* A disabled control must LOOK disabled and carry its reason in `title`.
+   No filter: this is a colour and cursor change, so it costs one paint of a
+   button-sized box. Every state below is covered because panels turn things
+   off in three different ways. */
+.btn:disabled,.btn[aria-disabled="true"],.is-disabled,
+button:disabled,select:disabled,input:disabled{
+  color:var(--muted);border-color:rgba(223,233,211,.7);background:rgba(223,233,211,.22);
+  cursor:not-allowed;opacity:.72;transform:none}
+.btn:disabled:hover,.btn[aria-disabled="true"]:hover,.is-disabled:hover{
+  border-color:rgba(223,233,211,.7);background:rgba(223,233,211,.22);color:var(--muted)}
+.btn:disabled:active,.is-disabled:active{transform:none}
+input[type=range]{appearance:none;width:100%;height:4px;border-radius:2px;
+  background:linear-gradient(90deg,var(--cyan),var(--orange));outline:none}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;
+  border-radius:50%;background:var(--text);border:2px solid var(--orange);
+  cursor:pointer;box-shadow:0 0 8px rgba(63,125,84,.55);
+  transition:transform var(--t-snap) var(--e-out)}
+input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.28)}
+input[type=range]:disabled{opacity:.4;cursor:not-allowed}
+.bar{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+/* Panels set width on this; a panel that wants it cheap can set
+   transform:scaleX() with .bar>i.sx instead and stay on the compositor. */
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--orange))}
+.bar>i.sx{width:100%;transform-origin:0 50%;transition:transform var(--t-mid) var(--e)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:9px;letter-spacing:.13em;text-transform:uppercase;
+   color:var(--muted);font-weight:600;padding:5px var(--s2);border-bottom:1px solid var(--line)}
+td{padding:5px var(--s2);border-bottom:1px solid rgba(223,233,211,.35);font-size:12px}
+/* A note the operator should read, not a decoration. */
+.note{border-left:2px solid var(--warn);background:rgba(255,207,92,.06);
+      padding:var(--s2) 12px;border-radius:0 6px 6px 0;font-size:11.5px;color:var(--muted)}
+.note b{color:var(--warn)}
+
+/* ---- density --------------------------------------------------------- */
+/* Two modes, one attribute on <body>, and NO per-panel code. Every panel
+   already writes its prose into `.note` and its per-control explanations into
+   `.ctlhelp`, so "simple" is a stylesheet rule rather than sixteen edits -
+   which also means a panel written tomorrow gets the mode for free.
+
+   What simple hides is EXPLANATION ONLY. It never hides a number, a control,
+   a refusal, or a route badge that says whether an action needs root: those
+   are how you decide what to do, and a mode that hid them would be a mode
+   that lies. `[data-keep]` marks a note that survives simple mode - use it
+   for the two or three that are warnings rather than teaching. */
+body[data-density="simple"] .note:not([data-keep]),
+body[data-density="simple"] .ctlhelp,
+body[data-density="simple"] [data-detail="full"]{display:none}
+body[data-density="full"] [data-detail="simple"]{display:none}
+/* Simple mode is also tighter: the prose was carrying most of the vertical
+   rhythm, and without it the cards read as floating. */
+body[data-density="simple"] .card{padding:12px 14px}
+body[data-density="simple"] .card+.card{margin-top:10px}
+
+/* The toggle itself, in the title bar beside the link dot. */
+#density{appearance:none;border:1px solid var(--line);background:rgba(166,105,47,.05);
+  color:var(--muted);font:inherit;font-size:10px;letter-spacing:.09em;
+  padding:4px 9px;border-radius:5px;cursor:pointer;text-transform:uppercase;
+  transition:color .16s,border-color .16s,background .16s}
+#density:hover{color:var(--text);border-color:var(--cyan-dim,#a9c4ef)}
+#density b{color:var(--orange);font-weight:600}
+
+/* ---- quick controls --------------------------------------------------
+   The strip exists because the two things people reach for fastest -
+   volume and brightness - were four clicks deep behind a panel that
+   refreshes on its own schedule, and "I need to change my volume, I have a
+   meeting in five minutes" is not a query you answer by navigating. Power
+   profile sits beside them because it is the other control that is worth
+   changing without reading anything first.
+
+   Everything here is the SAME action the owning panel would send, so there
+   is no second path into the machine and no second set of validators. */
+#quick{display:flex;align-items:center;gap:14px;margin-left:auto;padding-right:4px}
+.q-grp{display:flex;align-items:center;gap:6px}
+.q-ico{color:var(--muted);font-size:12px;line-height:1;background:none;border:0;
+  padding:0;cursor:default;transition:color .15s}
+button.q-ico{cursor:pointer}
+button.q-ico:hover{color:var(--text)}
+.q-ico.off{color:var(--bad)}
+.q-val{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;
+  min-width:26px;text-align:right;font-weight:500}
+.q-sl{-webkit-appearance:none;appearance:none;width:84px;height:3px;border-radius:2px;
+  background:var(--line);outline:none;cursor:pointer}
+.q-sl::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;border-radius:50%;
+  background:var(--accent);cursor:pointer;transition:transform .12s,box-shadow .12s}
+.q-sl::-webkit-slider-thumb:hover{transform:scale(1.25);
+  box-shadow:0 0 0 4px rgba(63,125,84,.18)}
+.q-sl:disabled{opacity:.35;cursor:not-allowed}
+.q-sl:disabled::-webkit-slider-thumb{background:var(--muted);cursor:not-allowed}
+.q-p{appearance:none;border:1px solid var(--line);background:transparent;color:var(--muted);
+  font:inherit;font-size:9px;letter-spacing:.08em;padding:3px 7px;border-radius:4px;
+  cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.q-p:hover:not(:disabled){color:var(--text);border-color:var(--accent)}
+.q-p.on{color:var(--accent);border-color:var(--accent);background:rgba(63,125,84,.12)}
+.q-p:disabled{opacity:.4;cursor:not-allowed}
+/* A control that cannot act is hidden rather than shown dead: this machine
+   genuinely cannot write the backlight without the helper, and a slider that
+   silently does nothing is worse than no slider. */
+.q-grp.gone{display:none}
+@media (max-width:1180px){#q-bri-grp{display:none}}
+@media (max-width:980px){#q-pow-grp{display:none}}
+
+/* ---- connection banner ----------------------------------------------- */
+/* One strip, two meanings, never the same as "everything is fine". It slides
+   in with transform only; the stage gains padding so it covers nothing. That
+   padding change is a layout pass, which is why it is bound to a connection
+   transition (rare) and not to anything per-frame. */
+.alertbar{position:absolute;left:var(--rail);top:var(--topbar);right:0;height:28px;z-index:3;
+  display:flex;align-items:center;gap:10px;padding:0 var(--s3);
+  font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+  background:rgba(255,92,138,.15);border-bottom:1px solid rgba(255,92,138,.45);
+  color:var(--bad);
+  /* Parked ABOVE its slot, and invisible while parked. Nothing in #shell
+     clips, so translateY alone left the banner sitting on top of the title
+     bar announcing an outage that was not happening -- caught on the real
+     display, not in a fixture. Opacity is the guard; the slide is the
+     motion. */
+  transform:translateY(-115%);opacity:0;pointer-events:none;
+  transition:transform var(--t-mid) var(--e),opacity var(--t-snap) linear}
+.alertbar b{font-weight:700;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.alertbar .age{margin-left:auto;flex:0 0 auto;white-space:nowrap;color:inherit;opacity:.8;letter-spacing:.06em;
+  text-transform:none;font-variant-numeric:tabular-nums}
+body.alerting #alert{transform:translateY(0);opacity:1;pointer-events:auto}
+body.alerting #stage{padding-top:calc(var(--s4) + 28px)}
+/* Two meanings, two colours: amber = it has never spoken, red = it stopped. */
+.alertbar.warn,body.nodata:not(.offline) #alert{background:rgba(255,207,92,.13);
+  border-bottom-color:rgba(255,207,92,.45);color:var(--warn)}
+
+/* ---- offline --------------------------------------------------------- */
+/* Losing the backend must be unmistakable AND must not hide the last numbers.
+   The stage dims (compositor-only opacity, not a grayscale filter), the HUD
+   labels turn red, the digits stay full size and full weight, and the
+   sparklines are redrawn desaturated by motion.js so a flat trace cannot be
+   mistaken for a quiet machine. */
+body.offline #stage{opacity:.6}
+body.offline .hud .k{color:var(--bad)}
+body.offline .hud .v{opacity:.8}
+body.offline #brand{animation:none;opacity:.7}
+body.nodata .hud .v{color:var(--muted)}
+
+/* ---- boot / first frame ---------------------------------------------- */
+/* The app must never show dashes and silence. This covers the stage only:
+   the rail and the title bar are live and clickable from the first paint, so
+   the intro never delays interaction (pointer-events:none makes that
+   literal). It ends the moment real data lands. */
+.bootlayer{position:absolute;left:var(--rail);top:var(--topbar);right:0;bottom:0;z-index:4;
+  pointer-events:none;display:grid;place-items:center;overflow:hidden;
+  background:radial-gradient(65% 65% at 50% 45%,rgba(248,249,252,.70),rgba(248,249,252,.94));
+  opacity:1;transform:none;
+  transition:opacity var(--t-fast) linear,transform var(--t-fast) var(--e-out)}
+.bootlayer.gone{opacity:0;transform:scale(1.02)}
+.boot-inner{display:flex;flex-direction:column;align-items:center;gap:var(--s3);
+  transform:translateY(-6%)}
+.boot-mark{position:relative;font-weight:700;letter-spacing:.30em;font-size:26px;
+  white-space:nowrap;margin-right:-.30em}
+.boot-mark .g{display:block;animation:markin 620ms var(--e-out) both}
+.boot-mark .g1,.boot-mark .g2{position:absolute;inset:0;opacity:.55}
+/* Chromatic split done with transforms, not text-shadow: two extra layers the
+   compositor slides, instead of a blur radius the CPU paints every frame. */
+.boot-mark .g1{color:var(--orange);animation:markin 620ms var(--e-out) both,split1 2.4s steps(1,end) infinite}
+.boot-mark .g2{color:var(--cyan);animation:markin 620ms var(--e-out) both,split2 2.4s steps(1,end) infinite}
+.boot-mark .g0{color:var(--text)}
+@keyframes markin{
+  0%{opacity:0;transform:translateY(8px) scale(.965)}
+  55%{opacity:1}
+  100%{opacity:1;transform:none}
+}
+@keyframes split1{
+  0%,88%{transform:translateX(0)} 90%{transform:translateX(-2px)}
+  92%{transform:translateX(1px)} 94%,100%{transform:translateX(0)}
+}
+@keyframes split2{
+  0%,88%{transform:translateX(0)} 91%{transform:translateX(2px)}
+  93%{transform:translateX(-1px)} 95%,100%{transform:translateX(0)}
+}
+.boot-track{width:190px;height:2px;background:rgba(166,105,47,.16);overflow:hidden;
+  border-radius:2px}
+.boot-track span{display:block;height:100%;width:100%;transform-origin:0 50%;
+  background:linear-gradient(90deg,var(--orange),var(--cyan));
+  animation:sweep 1.15s var(--e) infinite}
+@keyframes sweep{
+  0%{transform:translateX(-100%) scaleX(.35)}
+  60%{transform:translateX(60%) scaleX(.55)}
+  100%{transform:translateX(190%) scaleX(.2)}
+}
+.boot-scan{position:absolute;left:0;right:0;top:0;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(166,105,47,.55),transparent);
+  animation:scanline 2.6s linear infinite}
+@keyframes scanline{0%{transform:translateY(0)}100%{transform:translateY(90vh)}}
+.boot-status{font-size:10px;letter-spacing:.28em;text-transform:uppercase;color:var(--cyan)}
+.boot-sub{font-size:11px;color:var(--muted);max-width:34ch;text-align:center;line-height:1.5}
+/* Stalled: the animation stops, because a sweep that keeps sweeping while
+   nothing is happening is a lie about progress. */
+.bootlayer.stalled .boot-track span,.bootlayer.stalled .boot-scan{animation-play-state:paused;opacity:.3}
+.bootlayer.stalled .boot-status{color:var(--bad)}
+.bootlayer.stalled .boot-mark .g1,.bootlayer.stalled .boot-mark .g2{opacity:.25}
+
+/* ---- reduced motion --------------------------------------------------- *
+   Skip the transition, keep the information. Nothing here hides content: the
+   boot overlay still appears and still tells you what the app is waiting for,
+   it just does not move. motion.js makes the same choice in JS, so a rolling
+   number becomes an instant one rather than a frozen one. */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .is-leaving,.is-entering,#stage.is-leaving,#stage.is-entering{opacity:1;transform:none}
+  .boot-track{opacity:.35}
+}
+</style>
+</head>
+<body class="nodata">
+<canvas id="bg"></canvas>
+<div id="shell">
+  <div id="top">
+    <div id="brand">FPMS<small>SENTINEL 1.4</small></div>
+    <div class="hud">
+      <div class="hud-item">
+        <span class="k">cpu</span>
+        <span class="row"><span class="v" id="hud-cpu">--</span>
+        <canvas class="spark" id="spark-cpu" width="46" height="14"></canvas></span>
+      </div>
+      <div class="hud-item">
+        <span class="k">pkg</span>
+        <span class="row"><span class="v" id="hud-temp">--</span>
+        <canvas class="spark" id="spark-temp" width="46" height="14"></canvas></span>
+      </div>
+      <div class="hud-item">
+        <span class="k">mem</span>
+        <span class="row"><span class="v" id="hud-mem">--</span>
+        <canvas class="spark" id="spark-mem" width="46" height="14"></canvas></span>
+      </div>
+      <div class="hud-item">
+        <span class="k">psi cpu/io</span>
+        <span class="row"><span class="v" id="hud-psi">--</span>
+        <canvas class="spark" id="spark-psi" width="46" height="14"></canvas></span>
+      </div>
+      <div id="quick" aria-label="quick controls">
+        <span class="q-grp" id="q-vol-grp">
+          <button class="q-ico" id="q-mute" type="button" title="mute / unmute">◉</button>
+          <input class="q-sl" id="q-vol" type="range" min="0" max="100" step="1" value="0"
+                 aria-label="volume" title="volume">
+          <b class="q-val" id="q-vol-v">--</b>
+        </span>
+        <span class="q-grp" id="q-bri-grp">
+          <span class="q-ico" title="screen brightness">☀</span>
+          <input class="q-sl" id="q-bri" type="range" min="5" max="100" step="1" value="0"
+                 aria-label="brightness" title="screen brightness">
+          <b class="q-val" id="q-bri-v">--</b>
+        </span>
+        <span class="q-grp" id="q-pow-grp">
+          <button class="q-p" data-profile="battery"  type="button" title="PL1 down, turbo off">SAVE</button>
+          <button class="q-p" data-profile="balanced" type="button" title="PL1 at the part's 15 W nominal">BAL</button>
+          <button class="q-p" data-profile="speed"    type="button" title="PL1 20 W, turbo on - confirm on the Power panel">FAST</button>
+        </span>
+      </div>
+      <button id="density" type="button" title="how much explanation to show">MODE <b>SIMPLE</b></button>
+      <span id="linkdot" title="backend: connecting"></span>
+    </div>
+  </div>
+  <nav id="rail"><i id="railmark"></i></nav>
+  <main id="stage"></main>
+  <div id="alert" class="alertbar" role="status" aria-live="polite">
+    <b id="alert-msg">backend offline</b>
+    <span class="age" id="alert-age"></span>
+  </div>
+  <div id="boot" class="bootlayer" aria-hidden="true">
+    <div class="boot-scan"></div>
+    <div class="boot-inner">
+      <div class="boot-mark">
+        <span class="g g1" aria-hidden="true">FPMS</span>
+        <span class="g g2" aria-hidden="true">FPMS</span>
+        <span class="g g0">FPMS</span>
+      </div>
+      <div class="boot-track"><span></span></div>
+      <div class="boot-status" id="boot-status">establishing link</div>
+      <div class="boot-sub" id="boot-sub">the shell is live &mdash; the numbers are not, yet</div>
+    </div>
+  </div>
+</div>
+<script type="module" src="./app.js"></script>
+<noscript style="padding:20px;display:block">FPMS needs JavaScript.</noscript>
+</body>
+</html>

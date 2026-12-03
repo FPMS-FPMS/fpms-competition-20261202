@@ -1,0 +1,1239 @@
+"""The mission: out, around, dock, confirm, spray, back the same way.
+
+    TURN 1   one strong rotation
+    MOVE 1   straight, past the obstacle
+    TURN 2   one strong rotation, onto the bearing to the target
+    MOVE 2   straight, stopping ARRIVE_MM short of the target
+    CONFIRM  the camera must see it before the pump runs
+    SPRAY
+    RETURN   the outbound legs, reversed, with + made -
+
+WHAT "THE RETURN IS THE OUTBOUND WITH THE SIGN FLIPPED" MEANS HERE
+------------------------------------------------------------------
+Literally that, and nothing else is allowed on top of it. The previous build
+multiplied every reverse leg by 1.30 and floored the first one at 700mm. Both
+were added when retrace legs genuinely finished short - but both causes were
+later fixed at source (the leg list records the MEASURED distance, and the
+reverse carries its own coast compensation), and the 30% became pure inflation
+on already-correct numbers. A 900mm outbound leg was reversed 1170mm. That is
+the "+300mm on the first movement backwards" the operator reported.
+
+If a return leg finishes short, fix the leg that measured it. Do not add a
+number here.
+"""
+import time
+
+from . import geometry as G
+from . import live
+from . import planner as P
+from .motion import StrongTurn, StraightDrive, TURN_TOL_DEG
+
+
+ARRIVE_MM = 462.0         # BODY front to the target when we stop. OPERATOR
+                          # 2026-09-04: 312, then "150mm more far away".
+ARRIVE_TOL_MM = 80.0      # a leg that ends this far past ARRIVE has arrived
+HOME_TOL_MM = 150.0       # how close the return must actually finish
+SPRAY_SETTLE_S = 1.0      # OPERATOR 2026-09-04: "it should full stop, after
+                          # 1 second spray for 2 seconds. thats it."
+                          # ONE second, and the stillness is measured DURING
+                          # it rather than in a second wait afterwards - that
+                          # was 1.4s of standing about to answer one question.
+SPRAY_STILL_MM = 3.0      # how far the body may move while being checked
+SPRAY_CHECK_S = 0.3       # ...and how long that check watches for.
+                          # IT HAS TO COME AFTER THE COAST, NOT ACROSS IT.
+                          # Folding the stillness check into the whole settle
+                          # second meant the body's own coast - 60 to 85mm,
+                          # bleeding off over the first part of it - counted
+                          # as creep. Run 206 measured 6mm against a 3mm
+                          # limit and refused to spray at a target it had
+                          # reached to within 10mm. The rover was not moving;
+                          # it had just finished moving.
+                          # So: stand still for the rest of the second, then
+                          # watch for SPRAY_CHECK_S. Same one second, and the
+                          # question is asked when the answer means something.
+SPRAY_HOLD_EXTRA_S = 2.0  # ...and stand still this much longer AFTER the
+                          # command, on top of the spray duration itself.
+                          #
+                          # THE PUMP RUNS ASYNCHRONOUSLY. waterd answers
+                          # {"ok": true, "sent": "SPRAY:2000"} the instant the
+                          # command leaves - "sent", not "done" - and the pump
+                          # then runs for two seconds on its own. The mission
+                          # took that reply as completion and started reversing
+                          # immediately, so run 197 laid its water down the
+                          # return path instead of on the target. The operator
+                          # saw it: "It sprayed only while coming back."
+                          #
+                          # Nothing in the log looked wrong. The spray line
+                          # said ok, the dock was 1mm from where it aimed, and
+                          # the water still went in the wrong place - which is
+                          # the whole argument for holding position until the
+                          # action is actually finished rather than until the
+                          # command is acknowledged.
+# --- LIVE PLANNING ---------------------------------------------------------
+# The map used to be built once at pre-flight and never questioned. That is
+# fine while the arena holds still, and runs 222 and 223 are what happens
+# when it does not: the obstacle was moved mid-run, the route stayed the one
+# solved for where it USED to be, and TURN 2 aborted with 35mm and then 59mm
+# of body clearance. The guards did their job - nothing was hit - but the
+# plan was arguing with the world and the world was winning.
+#
+# So: re-survey WHILE DRIVING, and re-plan when the path the rover is on
+# stops clearing. The check runs every REPLAN_EVERY_MM of travel, costs one
+# clustering pass over the current scan, and only ever ENDS a leg early -
+# it can never extend one or steer.
+LIVE_REPLAN = True
+REPLAN_EVERY_MM = 60.0    # how often to re-check the road ahead
+REPLAN_MAX = 3            # ...and how many times to re-solve before giving
+REPLAN_ON_FIX_MM = 40.0    # a re-fix bigger than this re-checks the leg
+                          # up. Each re-plan is a fresh two-leg route from
+                          # wherever the rover actually is, so three of them
+                          # is a lot of driving; if it is still not working
+                          # by then the arena is the problem, not the route.
+REPLAN_SETTLE_SCANS = 3   # scans to agree on before re-solving. Fewer than
+                          # the pre-flight five, because the rover is stopped
+                          # and waiting and the operator is watching.
+RECOVER_BACK_MM = 250.0   # BACK AWAY AND TRY AGAIN, rather than giving up.
+                          # Run 224 stopped with the obstacle 280mm away -
+                          # 70mm of body clearance standing still, inside the
+                          # 85mm floor - and reported "no route from here".
+                          # True: no route exists from THERE. But the rover
+                          # was not stuck; reversing 200mm would have restored
+                          # 270mm of clearance and a route with it. A person
+                          # would have backed off. Only done when the thing
+                          # blocking is in FRONT - reversing towards it would
+                          # obviously be worse - and the rear guards run
+                          # throughout.
+RECOVER_MAX = 2           # ...and only this many times, so a rover being
+                          # herded backwards across the arena gives up
+                          # somewhere sensible.
+
+# --- RE-FIXING THE POSE AFTER A TURN ---------------------------------------
+# A turn on this chassis moves the body, and NOT by a predictable amount.
+# Measured 2026-09-04 over four turns from the box, with a fixed obstacle as
+# the witness:
+#
+#     +28.9 deg  ->  122mm       -29.9 deg  ->  14mm
+#     +43.8 deg  ->  148mm       -43.7 deg  ->  66mm
+#
+# Left turns displaced the body two to nine times further than right ones,
+# and the implied centre of rotation disagreed by 86 degrees across the four.
+# It is not one arc - it is asymmetric wheel slip, and the centre depends on
+# which side is dragging. So it cannot be MODELLED; geometry.ARC_ICR_DEG
+# stays None deliberately, because one ICR would be confidently wrong for
+# half of all turns.
+#
+# What can be done is MEASURE it afterwards. Two landmarks at known
+# coordinates pin the position outright, and the heading follows.
+#
+# THE LANDMARKS ARE THE ZONES, NOT THE OBSTACLE. M1 and M2 are fixed arena
+# furniture at coordinates verified to 9mm. The obstacle is the one thing in
+# here that MOVES - the live planner exists precisely because it does - so
+# localising against it would fold every push the operator gives it straight
+# into the rover's idea of where it is.
+REFIX_AFTER_TURNS = True
+REFIX_GATE_DEG = 30.0     # generous, because the pose is wrong by up to
+REFIX_GATE_MM = 500.0     # ~150mm at the moment this runs - that is the point
+ABEAM_TOL_DEG = 8.0       # how close to 90 deg counts as "in line with"
+ABEAM_EXTRA_MM = 200.0    # OPERATOR 2026-09-04: back up until the obstacle is
+                          # in line, and then this much further.
+BACK_MAX_MM = 900.0       # never reverse further than this looking for it
+LOOK_AT_ZONE = "M1"       # after backing off, turn LEFT until this is in
+                          # front of the rover. Operator calls M1 "the box";
+                          # M2 is the vase.
+# OPERATOR 2026-09-04: after facing M1, swing further left "so its butt is
+# facing a little behind home, clear from obstacle."
+#
+# That was specified as +45 degrees, measured off run 210's finishing pose,
+# and it was right for that pose. It is not a constant. Once the aim onto M1
+# started being corrected on the LiDAR, the swing began 18 degrees further
+# round and the same +45 put the rear at -28.6 instead of -46: a reverse
+# would have landed 271mm from HOME on a line with MINUS 20mm of clearance,
+# i.e. through the obstacle.
+#
+# So turn to the heading that actually points the rear at HOME, which is
+# what the 45 was standing in for. Same lesson as the back-off: aim at a
+# measurable condition, not at an offset that was only ever true once.
+SWING_REAR_AT_HOME = True
+SWING_SEARCH_DEG = 40.0   # if the rear line does not clear, look this far
+SWING_SEARCH_STEP = 2.0   # either side of it for one that does
+FINAL_BACK_MM = 750.0     # OPERATOR 2026-09-04: after the rear is on HOME,
+                          # reverse this far and THEN square up. Was 350 with
+                          # a second 300mm leg after the turn; one long leg
+                          # before the turn is better, because the rover is
+                          # still pointing down the line that aims at HOME -
+                          # after the turn it is not, so any distance driven
+                          # then goes the wrong way. Clamped by the arena,
+                          # which on run 219's geometry would have allowed
+                          # 622 of the 750 and finished ~102mm from HOME
+                          # instead of 181.
+FINAL_BACK2_MM = 0.0      # no second leg after the turn. It was 300mm, and
+                          # it drove down the BOX heading rather than down
+                          # the line that points at HOME - so it closed the
+                          # gap in y and left the whole error in x. Run 219
+                          # finished 1mm off in depth and 181mm off sideways
+                          # for exactly that reason. The distance belongs
+                          # before the turn, where the rover is still aimed.
+FINAL_SQUARE_TO_DEG = G.HOME_HEADING_DEG
+                          # ...to the heading the start box is set on, which
+                          # is what "facing 0 degrees, forward" means here:
+                          # straight up the arena at the zones. From run
+                          # 217's finishing pose that is a 22 degree turn to
+                          # the RIGHT, which matches the operator's "around
+                          # 30 degrees only".
+LOOK_AIM_TRIES = 2        # how many times to correct the aim on the LiDAR
+LOOK_AIM_TOL_DEG = 3.0    # ...and how close counts as aimed
+LOOK_MAX_LEFT_DEG = 200.0 # a left turn bigger than this is a right turn
+                          # taking the scenic route - go the short way and
+                          # say so, rather than spending a minute of a
+                          # battery on politeness to the word "left".
+SPRAY_MS = 2000           # OPERATOR 2026-09-04: "It shoudl stop. Spray for
+                          # 2 seconds. Thats it." Was 3000.
+
+# The target is INVISIBLE at pre-flight - it sits below the beam plane at
+# 1200mm - so anything keyed on observing it must fall back to the hardcoded
+# zone, which is verified to 9mm and must not be "re-measured" into something
+# else. See geometry.ZONES.
+TARGET_LABELS = {"vase", "potted plant", "pottedplant"}
+                          # what the detector calls the zone markers. The
+                          # camera used to confirm on whatever was nearest in
+                          # bearing regardless of label - across 2026-09-04 it
+                          # confirmed on 'cup' as often as 'vase', and once on
+                          # 'refrigerator'.
+CONFIRM_REQUIRED = False  # OPERATOR, 2026-09-04, after runs 194 and 195 both
+                          # docked within 15mm and were then vetoed:
+                          # "once it stops at the destination it sprays for
+                          # 3 seconds. Thats it."
+                          #
+                          # The camera check still RUNS and its verdict is
+                          # printed - it is worth having on the record, and it
+                          # agrees with the LiDAR to about a degree and a half
+                          # whenever it fires. It simply no longer holds the
+                          # pump. The detector sees the vase in 20% of frames
+                          # at 0.23-0.34 confidence, and a 20% witness is not
+                          # something to hang a mission on.
+                          #
+                          # What decides arrival is the LiDAR and the odometry,
+                          # which have now put the rover 15mm and 4mm from the
+                          # asked standoff on two consecutive runs.
+
+
+class MissionResult:
+    def __init__(self):
+        self.dry_run = False
+        self.stayed = False         # asked to stay at the target
+        self.looked_at = None       # (zone, lidar_saw_it, camera_verdict)
+        self.replans = 0            # how many times the route was re-solved
+        self.recoveries = 0         # ...and how many times it backed off first
+        self.rear_line = None       # (rear_bearing, where a reverse lands, gap)
+        self.route = None
+        self.legs_driven = []       # (bearing, measured_mm, start_xy) in order
+        self.sprayed = False
+        self.home_error_mm = None
+        self.failed_at = None
+        self.notes = []
+
+    def note(self, s):
+        self.notes.append(s)
+
+    @property
+    def ok(self):
+        """Sprayed AND home. Run 196 sprayed and finished 660mm from HOME,
+        and printing MISSION COMPLETE over that is how a half-finished run
+        gets remembered as a whole one."""
+        if self.stayed:
+            return self.sprayed and self.failed_at is None
+        return (self.sprayed and self.failed_at is None
+                and self.home_error_mm is not None
+                and self.home_error_mm <= HOME_TOL_MM)
+
+    def summary(self):
+        if self.dry_run:
+            head = "ROUTE SOLVED - nothing was driven"
+        elif self.stayed:
+            head = ("REACHED THE TARGET AND SPRAYED" if self.sprayed
+                    else "DID NOT REACH THE TARGET")
+        elif self.ok:
+            head = "MISSION COMPLETE"
+        elif self.sprayed:
+            head = "SPRAYED, but did not get home"
+        else:
+            head = "MISSION INCOMPLETE"
+        out = [head]
+        if self.route is not None:
+            out.append(self.route.describe())
+        for i, (b, mm, xy) in enumerate(self.legs_driven, 1):
+            out.append("  leg %d driven %.0fmm on %+.1f, from (%.0f, %.0f)"
+                       % (i, mm, b, xy[0], xy[1]))
+        out.append("  sprayed: %s" % self.sprayed)
+        if self.replans:
+            out.append("  re-planned %d time(s) on the move" % self.replans)
+        if self.recoveries:
+            out.append("  backed off %d time(s) to make room" % self.recoveries)
+        if self.looked_at:
+            z, lidar, cam = self.looked_at
+            out.append("  turned to face %s: LiDAR %s, camera %s"
+                       % (z, "saw it" if lidar else "did not see it", cam))
+        if self.home_error_mm is not None and self.stayed:
+            out.append("  finished %.0fmm from HOME" % self.home_error_mm)
+        if self.rear_line:
+            rear, end, gap = self.rear_line
+            out.append("  rear points %+.1f; a reverse lands (%.0f, %.0f), "
+                       "%.0fmm from HOME, clearing the obstacle by %s"
+                       % (rear, end[0], end[1], G.dist_mm(end, G.HOME_XY),
+                          "n/a" if gap is None else "%.0fmm" % gap))
+        if self.home_error_mm is not None:
+            out.append("  finished %.0fmm from HOME" % self.home_error_mm)
+        if self.failed_at:
+            out.append("  FAILED AT: %s" % self.failed_at)
+        return "\n".join(out + ["  " + n for n in self.notes])
+
+
+class Mission:
+    def __init__(self, chassis, pose, perception, actuators, log=print):
+        self.c = chassis
+        self.pose = pose
+        self.perc = perception      # .obstacles(), .find(zone_xy), .camera_says()
+        self.act = actuators        # .arm(bool), .spray(ms)
+        self.log = log
+        self._obstacles = []
+        self.turn = StrongTurn(chassis, pose, log=log)
+        self.drive = StraightDrive(chassis, pose, log=log)
+
+    # -----------------------------------------------------------------------
+    def run(self, target_name="M2", dry_run=False, come_home=True,
+            back_to_obstacle=False):
+        r = MissionResult()
+        target = G.ZONES[target_name]
+
+        self.log("PLAN")
+        obstacles = self.perc.obstacles(chassis=self.c, log=self.log)
+        for o in obstacles:
+            self.log("  saw %r" % o)
+        if not obstacles:
+            self.log("  no obstacles seen - the route will be a straight line")
+
+        self._obstacles = obstacles
+        self._publish(step="planning")
+        route = P.solve(self.pose.xy, self.pose.heading, target, obstacles,
+                        ARRIVE_MM, report=self.log)
+        if route is None:
+            best = P.best_achievable_gap_mm(self.pose.xy, target, obstacles,
+                                            ARRIVE_MM)
+            here = P.worst_gap_mm(self.pose.xy, self.pose.xy, obstacles)
+            if here < P.MIN_GAP_MM:
+                r.failed_at = ("there is only %.0fmm between the BODY and an "
+                               "obstacle before the rover has moved at all. "
+                               "No route can help - the obstacle is inside "
+                               "the clearance envelope at the start. Move it "
+                               "or move the rover." % here)
+                self.log("  " + r.failed_at)
+                return r
+            r.failed_at = ("no two-leg route clears %.0fmm; the best any "
+                           "two-leg route can achieve from here is %.0fmm. "
+                           "This is the arena being too narrow, not the "
+                           "solver being bad - move the obstacle or accept "
+                           "less clearance."
+                           % (P.MIN_GAP_MM, best))
+            self.log("  " + r.failed_at)
+            return r
+
+        r.route = route
+        self._publish(route=route, step="planned")
+        self.log(route.describe())
+        if route.gap_mm < P.WANT_GAP_MM:
+            best = P.best_achievable_gap_mm(self.pose.xy, target, obstacles,
+                                            ARRIVE_MM)
+            self.log("  NOTE: %.0fmm clearance is below the %.0fmm target. "
+                     "The best available from here is %.0fmm."
+                     % (route.gap_mm, P.WANT_GAP_MM, best))
+        if dry_run:
+            r.dry_run = True
+            self.log("\n--dry-run: nothing was driven")
+            return r
+
+        self.act.arm(True)
+        try:
+            if not self._outbound(route, r):
+                return r
+            if not self._dock_and_spray(target, target_name, r,
+                                        come_home=come_home):
+                return r
+            if back_to_obstacle:
+                self._back_until_abeam(r)
+                self._look_at(r)
+                r.stayed = True
+                return r
+            if not come_home:
+                self.log("--no-return: stopping at the target")
+                r.stayed = True
+                return r
+            self._return_home(r)
+        finally:
+            self.act.arm(False)
+            self.c.stop()
+        return r
+
+    # -----------------------------------------------------------------------
+    def _live_obstacles(self, scans=REPLAN_SETTLE_SCANS):
+        """A fresh obstacle map from where the rover is standing now."""
+        return self.perc.obstacles(chassis=self.c, scans=scans,
+                                   min_seen=max(2, scans - 1))
+
+    def _path_watchdog(self, start_xy, bearing, end_xy):
+        """A stop_when predicate that ends the leg if the road ahead closes.
+
+        Re-clusters the live scan every REPLAN_EVERY_MM and asks one
+        question: from where the rover is NOW, does the rest of this leg
+        still clear? It never steers and never lengthens a leg - the worst it
+        can do is stop one early, which is the same thing the guards already
+        do, just with a reason attached.
+        """
+        state = {"next": REPLAN_EVERY_MM, "why": None, "worst": None}
+
+        def watch(moved):
+            if moved < state["next"]:
+                return False
+            state["next"] = moved + REPLAN_EVERY_MM
+            here = G.project(start_xy, bearing, moved)
+            # the pose does not move until the leg ends, so tell it where we
+            # actually are - see obstacles_from()
+            obs = self.perc.obstacles_from(self.c.scan(),
+                                           pose_xyh=(here[0], here[1],
+                                                     self.pose.heading))
+            obs = P.merge_clusters(P.drop_zones(obs))
+            if not obs:
+                return False
+            gap = P.worst_gap_mm(here, end_xy, obs)
+            state["worst"] = gap
+            live.set(nearest=None if gap == float("inf") else gap)
+            if gap < P.MIN_GAP_MM:
+                state["why"] = ("the rest of this leg now clears only %.0fmm "
+                                "(floor %.0f)" % (gap, P.MIN_GAP_MM))
+                return True
+            return False
+
+        watch.state = state
+        return watch
+
+    def _outbound(self, route, r):
+        """Drive the route, re-planning if the world stops matching it."""
+        if not LIVE_REPLAN:
+            return self._outbound_fixed(route, r)
+        target = route.target
+        for attempt in range(REPLAN_MAX + 1):
+            if attempt:
+                self.log("RE-PLAN %d of %d, from (%.0f, %.0f)"
+                         % (attempt, REPLAN_MAX, self.pose.xy[0],
+                            self.pose.xy[1]))
+                live.event("re-planning from (%.0f, %.0f)"
+                           % (self.pose.xy[0], self.pose.xy[1]))
+                obstacles = self._live_obstacles()
+                for o in obstacles:
+                    self.log("  saw %r" % o)
+                self._obstacles = obstacles
+                route = P.solve(self.pose.xy, self.pose.heading, target,
+                                obstacles, ARRIVE_MM, report=self.log)
+                if route is None:
+                    if self._recover_room(r, obstacles, target):
+                        continue          # backed off; try again from there
+                    return False
+                r.route = route
+                r.replans = attempt
+                self.log(route.describe())
+                self._publish(route=route, step="re-planned")
+
+            done, redo = self._drive_route(route, r)
+            if done:
+                return True
+            if not redo:
+                return False
+        r.failed_at = "still blocked after %d re-plans" % REPLAN_MAX
+        self.log("  " + r.failed_at)
+        return False
+
+    def _recover_room(self, r, obstacles, target):
+        """No route from here. Say WHY, and back off if that is the reason.
+
+        Two very different situations produce "no route", and the log has to
+        tell them apart:
+
+          - the ARENA is too narrow for the clearance being asked. Backing off
+            does not help; the operator has to move something.
+          - the rover is INSIDE the clearance envelope of an obstacle right
+            now. No route exists from where it stands, but one exists 200mm
+            behind it.
+
+        Returns True if it made room and the caller should try again.
+        """
+        here = P.worst_gap_mm(self.pose.xy, self.pose.xy, obstacles)
+        best = P.best_achievable_gap_mm(self.pose.xy, target, obstacles,
+                                        ARRIVE_MM, step_mm=20.0)
+        if here >= P.MIN_GAP_MM:
+            r.failed_at = ("no route from here: the best any two-leg route "
+                           "can manage is %.0fmm and the floor is %.0f. The "
+                           "arena is too narrow for this - move the obstacle."
+                           % (best, P.MIN_GAP_MM))
+            self.log("  " + r.failed_at)
+            return False
+
+        # which obstacle, and is it in front?
+        near = min(obstacles,
+                   key=lambda o: (G.dist_mm(self.pose.xy, o.xy)
+                                  - o.radius_mm - G.BODY_HALF_MM))
+        rel = G.diff_deg(G.bearing_deg(self.pose.xy, near.xy),
+                         self.pose.heading)
+        self.log("  only %.0fmm of body clearance standing still (floor "
+                 "%.0f) - the obstacle at (%.0f, %.0f) is %+.1f deg off the "
+                 "nose" % (here, P.MIN_GAP_MM, near.xy[0], near.xy[1], rel))
+
+        if abs(rel) > 90.0:
+            r.failed_at = ("no route from here and the obstacle is BEHIND "
+                           "(%+.1f deg) - reversing would close on it, not "
+                           "open a gap" % rel)
+            self.log("  " + r.failed_at)
+            return False
+        if r.recoveries >= RECOVER_MAX:
+            r.failed_at = ("no route from here after backing off %d time(s) "
+                           "- the obstacle is being moved faster than the "
+                           "rover can retreat" % r.recoveries)
+            self.log("  " + r.failed_at)
+            return False
+
+        back = G.clamp_to_arena(self.pose.xy,
+                                G.norm_deg(self.pose.heading + 180.0),
+                                RECOVER_BACK_MM)
+        if back < 60.0:
+            r.failed_at = ("no route from here and only %.0fmm of room to "
+                           "back into" % back)
+            self.log("  " + r.failed_at)
+            return False
+
+        self.log("  BACKING OFF %.0fmm to make room, then trying again"
+                 % back)
+        live.event("backing off %.0fmm to make room" % back)
+        r.recoveries += 1
+        ok, moved, why = self.drive.go(back, reverse=True, label="MAKE ROOM")
+        if moved < 40.0:
+            r.failed_at = ("could not back off - moved %.0fmm: %s"
+                           % (moved, why))
+            self.log("  " + r.failed_at)
+            return False
+        after = P.worst_gap_mm(self.pose.xy, self.pose.xy, obstacles)
+        self.log("  backed off %.0fmm; clearance %.0f -> %.0fmm"
+                 % (moved, here, after))
+        return True
+
+    def _refix_from_zones(self, r, why=""):
+        """Solve the pose from two zone sightings. Returns True if it stuck.
+
+        Called after turning, which is when the position is worst. Quiet when
+        fewer than two zones are visible - they sit below the beam plane at
+        range and often are not, and a run must not depend on seeing them.
+        """
+        if not REFIX_AFTER_TURNS:
+            return False
+        seen = {}
+        for name, xy in G.ZONES.items():
+            got = self.perc.find(xy, gate_deg=REFIX_GATE_DEG,
+                                 gate_mm=REFIX_GATE_MM)
+            if got is not None:
+                seen[name] = (xy, got)
+        if len(seen) < 2:
+            self.log("  re-fix%s: %d zone(s) visible, need 2 - pose left on "
+                     "dead reckoning" % (why, len(seen)))
+            return False
+        (na, (axy, a)), (nb, (bxy, b)) = list(seen.items())[:2]
+        self.log("  re-fix%s: %s at %+.1f deg %.0fmm, %s at %+.1f deg %.0fmm"
+                 % (why, na, a[0], a[1], nb, b[0], b[1]))
+        before = self.pose.snapshot()
+        ok, detail = self.pose.fix_from_two(
+            axy, a[1] + G.ZONE_RADIUS_MM,
+            bxy, b[1] + G.ZONE_RADIUS_MM, a[0])
+        self.log("    %s" % detail)
+        if ok:
+            moved = G.dist_mm(self.pose.xy, before[:2])
+            live.event("pose re-fixed %.0fmm after turning" % moved)
+            self._publish(step="re-fixed")
+        return ok
+
+    def _drive_route(self, route, r):
+        """Drive both legs. Returns (finished, should_replan)."""
+        for i, (bearing, dist) in enumerate(route.legs, 1):
+            if dist < P.MIN_LEG_MM:
+                continue
+            self._publish(step="TURN %d" % i)
+            ok, _, why = self.turn.to_bearing(bearing, "TURN %d" % i)
+            if not ok:
+                r.failed_at = "TURN %d: %s" % (i, why)
+                return False, False
+            # the turn just moved the body by an amount nobody can predict -
+            # measure where it ended up before trusting the route
+            before_fix = self.pose.xy
+            if self._refix_from_zones(r, " after TURN %d" % i):
+                # 2026-09-30: the re-fix found the start 80 mm off; the old
+                # plan was driven anyway, passed 80 mm closer to the box and
+                # stopped mid-leg where no re-plan was possible. If the fix
+                # moved us and the leg no longer has the clearance the solver
+                # asked for, re-plan HERE, before driving it.
+                shift = G.dist_mm(before_fix, self.pose.xy)
+                end_new = G.project(self.pose.xy, bearing, dist)
+                gap = (P.worst_gap_mm(self.pose.xy, end_new, self._obstacles)
+                       if self._obstacles else float("inf"))
+                if shift > REPLAN_ON_FIX_MM and gap < P.WANT_GAP_MM:
+                    self.log("  the re-fix moved us %.0fmm; this leg now clears "
+                             "only %.0fmm (want %.0f) - re-planning BEFORE driving it"
+                             % (shift, gap, P.WANT_GAP_MM))
+                    live.event("re-planning after the re-fix")
+                    return False, True
+                want = G.diff_deg(bearing, self.pose.heading)
+                if abs(want) > TURN_TOL_DEG * 2.0:
+                    self.log("  the re-fix says we are %+.1f deg off the "
+                             "leg - correcting" % want)
+                    self.turn.by(want, label="re-aim TURN %d" % i)
+
+            capped = G.clamp_to_arena(self.pose.xy, bearing, dist)
+            if capped < dist - 1.0:
+                self.log("  shortened %.0f -> %.0fmm to stay in the arena"
+                         % (dist, capped))
+                dist = capped
+
+            start_xy = self.pose.xy
+            end_xy = G.project(start_xy, bearing, dist)
+            watch = self._path_watchdog(start_xy, bearing, end_xy)
+            self._publish(step="MOVE %d" % i)
+            ok, moved, why = self.drive.go(dist, label="MOVE %d" % i,
+                                           stop_when=watch)
+            if moved > P.MIN_LEG_MM:
+                r.legs_driven.append((bearing, moved, start_xy))
+            self._publish()
+
+            if watch.state["why"] is not None:
+                self.log("  STOPPING THIS LEG: %s" % watch.state["why"])
+                live.event(watch.state["why"])
+                return False, True                  # re-plan
+            if not ok:
+                if i == len(route.legs) and self._is_arrival(route.target):
+                    self.log("  the guard stopped us AT the target - that is "
+                             "arrival, not a failure")
+                    return True, False
+                r.failed_at = "MOVE %d: %s" % (i, why)
+                return False, False
+        return True, False
+
+    # -----------------------------------------------------------------------
+    def _outbound_fixed(self, route, r):
+        for i, (bearing, dist) in enumerate(route.legs, 1):
+            if dist < P.MIN_LEG_MM:
+                continue
+            ok, _, why = self.turn.to_bearing(bearing, "TURN %d" % i)
+            if not ok:
+                r.failed_at = "TURN %d: %s" % (i, why)
+                return False
+
+            capped = G.clamp_to_arena(self.pose.xy, bearing, dist)
+            if capped < dist - 1.0:
+                self.log("  shortened %.0f -> %.0fmm to stay in the arena"
+                         % (dist, capped))
+                dist = capped
+
+            start_xy = self.pose.xy
+            ok, moved, why = self.drive.go(dist, label="MOVE %d" % i)
+            if moved > P.MIN_LEG_MM:
+                r.legs_driven.append((bearing, moved, start_xy))
+            if not ok:
+                # A GUARD THAT STOPS THE WHEELS AT THE TARGET IS ARRIVAL,
+                # not failure. The target is a solid object to every forward
+                # guard, and on the final leg the thing 200mm from the nose is
+                # supposed to be there.
+                if i == len(route.legs) and self._is_arrival(route.target):
+                    self.log("  the guard stopped us AT the target - that is "
+                             "arrival, not a failure")
+                    return True
+                r.failed_at = "MOVE %d: %s" % (i, why)
+                return False
+        return True
+
+    def _publish(self, route=None, step=None, **kw):
+        """Push the current picture to the live view. Never raises."""
+        try:
+            d = dict(kw)
+            if step is not None:
+                d["step"] = step
+            d["pose"] = list(self.pose.snapshot())
+            d["obstacles"] = [[o.xy[0], o.xy[1], o.radius_mm]
+                              for o in P.merge_clusters(
+                                  P.drop_zones(self._obstacles))]
+            d["zones"] = {k: list(v) for k, v in G.ZONES.items()}
+            if route is not None:
+                d["route"] = [list(route.start), list(route.elbow),
+                              list(route.stop)]
+                d["clearance"] = route.gap_mm
+            s = self.c.scan()
+            if s is not None:
+                x, y, h = self.pose.snapshot()
+                pts = []
+                for b, rr, w, n in self.perc.clusters(s):
+                    q = G.project((x, y), G.norm_deg(h + b), rr)
+                    pts.append([round(q[0]), round(q[1])])
+                d["clusters"] = pts[:60]
+            live.set(**d)
+        except Exception:
+            pass
+
+    def _is_arrival(self, target):
+        d = G.dist_mm(self.pose.xy, target)
+        return abs(d - ARRIVE_MM) <= ARRIVE_TOL_MM + G.LIDAR_TO_FRONT_MM
+
+    # -----------------------------------------------------------------------
+    def _dock_and_spray(self, target, name, r, come_home=True):
+        d = G.dist_mm(self.pose.xy, target)
+        self.log("DOCK: %.0fmm from %s (asked to stop at %.0f)"
+                 % (d, name, ARRIVE_MM))
+
+        # One last landmark fix, if the scanner can see it from here. From
+        # 205mm it resolves to 9mm; from 940mm it does not, and the apparent
+        # offset is a range artefact. So this is allowed to fail quietly.
+        seen = self.perc.find(target, log=self.log)
+        if seen is not None:
+            bearing, surface, width = seen
+            cam = self.perc.camera_bearing()
+            # find() reports the SURFACE; landmark_fix compares against a
+            # zone CENTRE, so the radius goes on exactly once, here.
+            ok, why = self.pose.landmark_fix(
+                target, bearing, surface + G.ZONE_RADIUS_MM, cam)
+            self.log("  landmark fix: %s" % why)
+
+        bearing = G.diff_deg(G.bearing_deg(self.pose.xy, target),
+                             self.pose.heading)
+        # DO NOT WAIT FOR AN ANSWER THAT CANNOT CHANGE ANYTHING.
+        # camera_says polls up to CAMERA_MAX_WAIT_S for enough frames to
+        # confirm, because the detector only sees the vase in about a fifth
+        # of them. That is the right behaviour when the verdict can VETO the
+        # spray. With CONFIRM_REQUIRED off it cannot, so polling twelve
+        # seconds for an opinion we then ignore is twelve seconds of the
+        # rover sitting at the target doing nothing - which is exactly what
+        # the operator saw. Take whatever is already in the buffer instead.
+        verdict, detail = self.perc.camera_says(
+            bearing, chassis=self.c if CONFIRM_REQUIRED else None,
+            expect=TARGET_LABELS)
+        self.log("  camera check at %+.1f deg: %s - %s"
+                 % (bearing, verdict, detail))
+        if CONFIRM_REQUIRED and verdict not in ("CONFIRMED", "OUT OF FOV"):
+            r.failed_at = "camera would not confirm the target: %s" % detail
+            r.note("The LiDAR decides where things are; the camera is a veto "
+                   "on running the pump. It vetoed.")
+            return False
+        if verdict not in ("CONFIRMED", "OUT OF FOV"):
+            r.note("camera did not confirm (%s) - spraying anyway, on the "
+                   "LiDAR's word" % verdict)
+
+        # FULLY STOPPED BEFORE THE PUMP RUNS.
+        # OPERATOR 2026-09-04: "it should only spray once it has fully
+        # stopped at destination."
+        #
+        # drive() already stops and settles, and the landmark fix and camera
+        # check that follow only spin the executor - so the wheels have been
+        # still for seconds by the time we get here. But "the wheels were
+        # already stopped by something upstream" is an assumption about code
+        # somewhere else, and the pump firing while the body is still
+        # coasting would put the water somewhere other than where the LiDAR
+        # aimed it. Assert it here, where it matters, and let the LiDAR say
+        # so rather than trusting the call graph.
+        self.c.stop()
+        self.c.pump(max(0.0, SPRAY_SETTLE_S - SPRAY_CHECK_S))
+        before = self.c.travelled_mm()
+        self.c.pump(SPRAY_CHECK_S)
+        crept = self.c.travelled_mm() - before
+        if crept > SPRAY_STILL_MM:
+            self.log("  NOT SPRAYING: still moving (%.0fmm in %.1fs)"
+                     % (crept, SPRAY_CHECK_S))
+            r.failed_at = ("the body was still creeping %.0fmm/%.1fs at the "
+                           "dock - refusing to spray at a moving target"
+                           % (crept, SPRAY_CHECK_S))
+            return False
+        self.log("  full stop, settled %.1fs (%.0fmm of creep in the last "
+                 "%.1fs)" % (SPRAY_SETTLE_S, crept, SPRAY_CHECK_S))
+
+        self._publish(step="SPRAY")
+        live.event("spraying %dms" % SPRAY_MS)
+        self.log("  SPRAY %dms" % SPRAY_MS)
+        r.sprayed = self.act.spray(SPRAY_MS)
+        live.set(sprayed=r.sprayed)
+        if not r.sprayed:
+            r.failed_at = "spray command failed"
+            return False
+
+        # HOLD STILL UNTIL THE WATER HAS ACTUALLY GONE OUT.
+        # The wheels are already stopped; this just refuses to hand control
+        # back until the pump has had its full run plus a margin. No spraying
+        # while moving, in either direction.
+        hold = SPRAY_MS / 1000.0 + (SPRAY_HOLD_EXTRA_S if come_home else 0.5)
+        self.log("  holding still %.1fs for the pump to finish" % hold)
+        self.c.stop()
+        self.c.pump(hold)
+        self.log("  spray done")
+        return True
+
+    # -----------------------------------------------------------------------
+    def _back_until_abeam(self, r):
+        """Reverse straight back until the obstacle is level with the rover.
+
+        OPERATOR: "move backwards until it is in line with obstacle."
+
+        No turn. The rover is already pointing at the target, so it simply
+        backs down the leg it just drove, and stops when the obstacle sits at
+        90 degrees to its heading - directly out to one side.
+
+        The stopping condition is a BEARING, not a distance, which is why it
+        is worth doing this way: it is true at the same physical place
+        whatever errors the drive out accumulated, so it does not inherit
+        them.
+        """
+        obstacles = [o for o in P.merge_clusters(P.drop_zones(self._obstacles))]
+        if not obstacles:
+            r.note("no obstacle mapped - nothing to line up with")
+            self.log("BACK OFF: no obstacle mapped, not reversing")
+            return
+        # the best-supported one; that is the thing the route went around
+        obst = max(obstacles, key=lambda o: o.n_returns)
+        start = self.pose.xy
+        heading = self.pose.heading
+
+        def dead_reckoned(mm):
+            xy = G.project(start, heading + 180.0, mm)
+            return G.norm_deg(G.bearing_deg(xy, obst.xy) - heading)
+
+        # DEAD RECKONING DRIVES THE TRIGGER, AND THAT IS DELIBERATE.
+        # The LiDAR is the better witness of where the obstacle is - run 208
+        # had them 8.8 degrees apart and the LiDAR was right. But
+        # perc.find() gates candidates against where the target SHOULD be,
+        # computed from self.pose, and self.pose is not updated DURING a leg,
+        # only after it. So the gate drifts off the real object as the rover
+        # reverses, and run 209 reversed 317mm without the condition ever
+        # firing - while dead reckoning was reading -72 degrees and would
+        # have fired long before.
+        #
+        # Over a few hundred millimetres of straight reversing, dead
+        # reckoning is exactly what it is good at. The LiDAR still checks the
+        # answer afterwards, where it can be asked from a settled pose.
+        rel_bearing = dead_reckoned
+
+        here = dead_reckoned(0.0)
+        self.log("BACK OFF until the obstacle at (%.0f, %.0f) is abeam, "
+                 "then %.0fmm more" % (obst.xy[0], obst.xy[1], ABEAM_EXTRA_MM))
+        self.log("  it is at %+.1f deg now; abeam is +-90" % here)
+        if abs(here) <= 90.0:
+            self.log("  already abeam or past it - reversing the extra "
+                     "%.0fmm only" % ABEAM_EXTRA_MM)
+
+        # Far enough to find abeam AND go the extra distance past it. This
+        # used to stop at the elbow the rover came from - which is nearer
+        # than abeam-plus-200 whenever the second leg is short, and run 209
+        # ran out of leg at 311mm for exactly that reason. The arena bound
+        # and the rear guards are what actually keep this safe.
+        limit = min(BACK_MAX_MM,
+                    G.clamp_to_arena(start, heading + 180.0, BACK_MAX_MM))
+        self.log("  reversing at most %.0fmm" % limit)
+
+        # LEAD THE COAST. Run 208's condition fired at 264mm and the body
+        # finished at 332 - 68mm past the point it decided to stop, because
+        # a stop_when ends the leg and the coast happens afterwards, exactly
+        # as it does for a normal leg. A normal leg cuts early by the learned
+        # lead; this has to as well, or "200mm more" means 270.
+        lead = self.drive.rev_lead
+        mark = {"abeam_at": None}
+
+        def done(mm):
+            if mark["abeam_at"] is None:
+                if abs(rel_bearing(mm)) <= 90.0:
+                    mark["abeam_at"] = mm
+                    self.log("    abeam at %.0fmm - now %.0fmm more"
+                             % (mm, ABEAM_EXTRA_MM))
+                else:
+                    return False
+            return (mm - mark["abeam_at"]) >= max(0.0, ABEAM_EXTRA_MM - lead)
+
+        ok, moved, why = self.drive.go(limit, reverse=True, label="BACK OFF",
+                                       stop_when=done)
+
+        got = dead_reckoned(moved)
+        if mark["abeam_at"] is not None:
+            self.log("  abeam at %.0fmm, stopped at %.0f - %.0fmm past it "
+                     "(asked for %.0f)"
+                     % (mark["abeam_at"], moved, moved - mark["abeam_at"],
+                        ABEAM_EXTRA_MM))
+        else:
+            self.log("  never reached abeam in %.0fmm" % moved)
+        self.log("  stopped %.0fmm back; dead reckoning puts the obstacle at "
+                 "%+.1f deg (%s)" % (moved, got, why))
+        # say what the LiDAR actually sees, not just what dead reckoning says
+        seen = self.perc.find(obst.xy, gate_deg=35.0, gate_mm=500.0,
+                              radius_mm=obst.radius_mm)
+        if seen is not None:
+            self.log("  LiDAR puts it at %+.1f deg, %.0fmm - %.1f deg from "
+                     "where dead reckoning does"
+                     % (seen[0], seen[1], abs(G.norm_deg(seen[0] - got))))
+        else:
+            self.log("  LiDAR cannot pick it out from here to confirm")
+        if mark["abeam_at"] is not None:
+            over = (moved - mark["abeam_at"]) - ABEAM_EXTRA_MM
+            if abs(over) > 60.0:
+                r.note("finished %+.0fmm off the asked %.0fmm past abeam"
+                       % (over, ABEAM_EXTRA_MM))
+        else:
+            r.note("never reached abeam - reversed %.0fmm and stopped" % moved)
+
+    # -----------------------------------------------------------------------
+    def _look_at(self, r, zone_name=LOOK_AT_ZONE):
+        """Turn LEFT until the named zone is in front of the rover.
+
+        OPERATOR: "turns left until it sees M1 (the Box). thats it."
+
+        The turn is closed on the LiDAR scan match like every other turn
+        here, so "left until it sees it" is executed as "left to the bearing
+        where it is" - which is the same thing, arrived at by measurement
+        rather than by watching for a detection that only appears in a
+        fraction of frames.
+
+        Then it actually looks, with both sensors, and says what it found.
+        Finding nothing is reported, not treated as failure: M1 is a vase
+        that sits below the beam plane at range and is routinely invisible.
+        """
+        zone = G.ZONES[zone_name]
+        want = G.bearing_deg(self.pose.xy, zone)
+        left = (want - self.pose.heading) % 360.0
+        self.log("LOOK AT %s at (%.0f, %.0f): bearing %+.1f from here, so "
+                 "%.1f deg to the LEFT" % (zone_name, zone[0], zone[1], want,
+                                           left))
+        if left > LOOK_MAX_LEFT_DEG:
+            self.log("  that is nearly all the way round - turning %.1f deg "
+                     "RIGHT instead" % (360.0 - left))
+            ok, got, why = self.turn.to_bearing(want, "look at %s" % zone_name)
+        else:
+            ok, got, why = self.turn.by(left, label="look left at %s"
+                                        % zone_name)
+        if not ok:
+            r.note("could not turn to face %s: %s" % (zone_name, why))
+            self.log("  turn failed: %s" % why)
+            return
+
+        self.log("  dead reckoning says that is done (%.1f deg off)"
+                 % abs(G.diff_deg(want, self.pose.heading)))
+
+        # NOW CHECK IT AGAINST THE THING WE ARE AIMING AT.
+        # The turn did exactly what it was told; what it was told came from
+        # dead reckoning, whose heading has drifted by the end of a run. Run
+        # 211 declared itself aimed with 1.3 deg to spare while the LiDAR was
+        # looking straight at M1 fifteen and a half degrees off the nose -
+        # and the 45 degree swing then went on top of that error.
+        #
+        # The rover is STATIONARY here, which is the case where find() works:
+        # the stale-pose problem that broke run 209 only applies during a
+        # leg. So ask the sensor that measures bearings to a tenth of a
+        # degree, and turn by whatever it says is left.
+        seen = None
+        for attempt in range(LOOK_AIM_TRIES):
+            self.c.pump(0.5)
+            seen = self.perc.find(zone, gate_deg=45.0, gate_mm=700.0,
+                                  log=self.log)
+            if seen is None:
+                self.log("  LiDAR cannot pick %s out - leaving the aim on "
+                         "dead reckoning" % zone_name)
+                break
+            self.log("  LiDAR SEES IT at %+.1f deg, %.0fmm surface, "
+                     "%.0fmm wide" % (seen[0], seen[1], seen[2]))
+            if abs(seen[0]) <= LOOK_AIM_TOL_DEG:
+                self.log("  aimed, on the LiDAR's word")
+                # AND NOW WE KNOW THE HEADING. The rover is pointing at a
+                # landmark whose coordinates are known, so the heading is
+                # not a matter of opinion any more. Correcting the POINTING
+                # and leaving the BELIEF wrong is what made run 213's swing
+                # miss - it computed its target from a heading 17 degrees
+                # out and turned perfectly to the wrong place.
+                self._two_landmark_fix(r, zone, seen)
+                break
+            self.log("  correcting %+.1f deg onto it" % seen[0])
+            okc, _, whyc = self.turn.by(seen[0], label="aim at %s" % zone_name)
+            if not okc:
+                r.note("could not correct the aim onto %s: %s"
+                       % (zone_name, whyc))
+                break
+        # the camera is informational here and must not hold the sequence up
+        # for twelve seconds doing it - see the spray path for the same fault
+        verdict, detail = self.perc.camera_says(
+            0.0, expect=TARGET_LABELS)
+        self.log("  camera: %s - %s" % (verdict, detail))
+        r.looked_at = (zone_name, seen is not None, verdict)
+
+        if SWING_REAR_AT_HOME:
+            self._swing_rear_home(r)
+            self._back_and_square(r)
+
+    def _back_and_square(self, r):
+        """Reverse FINAL_BACK_MM, then turn RIGHT onto the box heading.
+
+        The swing has just put the rear on HOME, so this backs down that line
+        and squares up facing the way the rover started - ready to be driven
+        again without being re-placed by hand.
+        """
+        rear = G.norm_deg(self.pose.heading + 180.0)
+        want = G.clamp_to_arena(self.pose.xy, rear, FINAL_BACK_MM)
+        if want < FINAL_BACK_MM - 1.0:
+            self.log("BACK %.0fmm: shortened to %.0f to stay in the arena"
+                     % (FINAL_BACK_MM, want))
+        else:
+            self.log("BACK %.0fmm along the line the rear is on" % want)
+        if want < 40.0:
+            r.note("no room to reverse the final %.0fmm" % FINAL_BACK_MM)
+        else:
+            ok, moved, why = self.drive.go(want, reverse=True,
+                                           label="BACK OFF HOME")
+            if not ok:
+                r.note("the final %.0fmm reverse stopped after %.0f: %s"
+                       % (want, moved, why))
+
+        turn = G.diff_deg(FINAL_SQUARE_TO_DEG, self.pose.heading)
+        self.log("SQUARE UP to %+.1f - a %.1f deg turn to the %s"
+                 % (FINAL_SQUARE_TO_DEG, abs(turn),
+                    "RIGHT" if turn < 0 else "LEFT"))
+        ok2, got, why2 = self.turn.to_bearing(FINAL_SQUARE_TO_DEG,
+                                              "square up")
+        if not ok2:
+            r.note("could not square up at the end: %s" % why2)
+
+        # ...and the last leg home. Squared onto the box heading, the rear
+        # points straight down the arena at HOME.
+        if FINAL_BACK2_MM >= 40.0:
+            rear2 = G.norm_deg(self.pose.heading + 180.0)
+            want2 = G.clamp_to_arena(self.pose.xy, rear2, FINAL_BACK2_MM)
+            self.log("BACK %.0fmm more%s" % (want2,
+                     " (shortened to stay in the arena)"
+                     if want2 < FINAL_BACK2_MM - 1.0 else ""))
+            if want2 >= 40.0:
+                ok3, moved3, why3 = self.drive.go(want2, reverse=True,
+                                                  label="HOME")
+                if not ok3:
+                    r.note("the last %.0fmm stopped after %.0f: %s"
+                           % (want2, moved3, why3))
+
+        r.home_error_mm = G.dist_mm(self.pose.xy, G.HOME_XY)
+        self.log("  finished at (%.0f, %.0f) heading %+.1f - %.0fmm from HOME"
+                 % (self.pose.xy[0], self.pose.xy[1], self.pose.heading,
+                    r.home_error_mm))
+
+    def _two_landmark_fix(self, r, zone, m1_seen):
+        """Solve the pose from M1 AND the obstacle, then re-aim if it moved.
+
+        A heading taken from ONE landmark is only as good as the assumed
+        position - the single-landmark fix can correct the range to it and
+        nothing else, because the position is free along a circle. The part
+        it cannot touch, the tangential one, IS the heading error: 74mm of
+        lateral error at M1's 600mm range is 7 degrees, and 7 degrees is
+        exactly the residual that has been showing up in the final turn.
+
+        At this point in the run the rover can see both M1 and the obstacle,
+        and both have known arena coordinates. Two ranges pin the position
+        outright, and the heading follows with no dead reckoning in it.
+        """
+        obstacles = P.merge_clusters(P.drop_zones(self._obstacles))
+        if not obstacles:
+            self.log("  no obstacle mapped - cannot cross-fix the pose")
+            return
+        obst = max(obstacles, key=lambda o: o.n_returns)
+        o_seen = self.perc.find(obst.xy, gate_deg=60.0, gate_mm=500.0,
+                                radius_mm=obst.radius_mm, log=self.log)
+        if o_seen is None:
+            self.log("  cannot see the obstacle from here - leaving the pose "
+                     "on the single-landmark fix")
+            okh, whyh = self.pose.heading_fix(zone, m1_seen[0])
+            self.log("  heading fix: %s" % whyh)
+            return
+        self.log("  obstacle also visible at %+.1f deg, %.0fmm surface, "
+                 "%.0fmm wide" % (o_seen[0], o_seen[1], o_seen[2]))
+        # SURFACE + THAT OBJECT'S OWN RADIUS, ONCE EACH. find() no longer
+        # guesses a centre, so there is one place the radius is added and it
+        # is here, where the caller knows which object it asked about.
+        ok, why = self.pose.fix_from_two(
+            zone, m1_seen[1] + G.ZONE_RADIUS_MM,
+            obst.xy, o_seen[1] + obst.radius_mm, m1_seen[0])
+        self.log("  two-landmark fix: %s" % why)
+        if not ok:
+            okh, whyh = self.pose.heading_fix(zone, m1_seen[0])
+            self.log("  falling back to the single landmark: %s" % whyh)
+
+    def _rear_line(self, heading):
+        """(rear bearing, where a reverse lands, body clearance) for a pose."""
+        rear = G.norm_deg(heading + 180.0)
+        reach = G.clamp_to_arena(self.pose.xy, rear, 900.0)
+        end = G.project(self.pose.xy, rear, reach)
+        gap = P.worst_gap_mm(self.pose.xy, end,
+                             P.merge_clusters(P.drop_zones(self._obstacles)))
+        return rear, end, reach, gap
+
+    def _swing_rear_home(self, r):
+        """Swing left until the rear points at HOME on a line that clears."""
+        want = G.norm_deg(G.bearing_deg(self.pose.xy, G.HOME_XY) + 180.0)
+        _, end, reach, gap = self._rear_line(want)
+        self.log("  now swinging LEFT to point the rear at HOME")
+        self.log("    facing %+.1f would put the rear on HOME; a reverse "
+                 "would run %.0fmm to (%.0f, %.0f), %.0fmm from HOME, "
+                 "clearing by %s"
+                 % (want, reach, end[0], end[1], G.dist_mm(end, G.HOME_XY),
+                    "nothing mapped" if gap == float("inf")
+                    else "%.0fmm" % gap))
+
+        # if that line is too tight, take the nearest heading that is not
+        if gap != float("inf") and gap < P.MIN_GAP_MM:
+            best = None
+            off = SWING_SEARCH_STEP
+            while off <= SWING_SEARCH_DEG:
+                for cand in (G.norm_deg(want + off), G.norm_deg(want - off)):
+                    _, e2, _, g2 = self._rear_line(cand)
+                    if g2 >= P.MIN_GAP_MM and (best is None or off < best[0]):
+                        best = (off, cand, e2, g2)
+                if best:
+                    break
+                off += SWING_SEARCH_STEP
+            if best:
+                self.log("    that clears only %.0fmm - shifting %.0f deg to "
+                         "%+.1f, which clears %.0fmm and lands %.0fmm from "
+                         "HOME" % (gap, best[0], best[1], best[3],
+                                   G.dist_mm(best[2], G.HOME_XY)))
+                want = best[1]
+            else:
+                r.note("no rear heading within %.0f deg clears %.0fmm"
+                       % (SWING_SEARCH_DEG, P.MIN_GAP_MM))
+                self.log("    and nothing within %.0f deg clears - going to "
+                         "the HOME-facing one anyway and letting the guards "
+                         "decide" % SWING_SEARCH_DEG)
+
+        left = (want - self.pose.heading) % 360.0
+        if left > LOOK_MAX_LEFT_DEG:
+            self.log("    %.1f deg left is the long way round - turning "
+                     "%.1f deg right instead" % (left, 360.0 - left))
+            ok2, _, why2 = self.turn.to_bearing(want, "swing rear to HOME")
+        else:
+            self.log("    turning %.1f deg LEFT" % left)
+            ok2, _, why2 = self.turn.by(left, label="swing rear to HOME")
+        if not ok2:
+            r.note("could not swing the rear onto HOME: %s" % why2)
+            return
+
+        rear, end, reach, gap = self._rear_line(self.pose.heading)
+        self.log("  facing %+.1f, rear points %+.1f" % (self.pose.heading,
+                                                        rear))
+        self.log("  reversing from here would run %.0fmm to (%.0f, %.0f); "
+                 "HOME is (%.0f, %.0f), %.0fmm away"
+                 % (reach, end[0], end[1], G.HOME_XY[0], G.HOME_XY[1],
+                    G.dist_mm(end, G.HOME_XY)))
+        self.log("  that line clears the obstacle by %s"
+                 % ("nothing mapped" if gap == float("inf")
+                    else "%.0fmm of body" % gap))
+        r.rear_line = (rear, end, None if gap == float("inf") else gap)
+
+    # -----------------------------------------------------------------------
+    def _return_home(self, r):
+        """Reverse back through the points the outbound legs started from.
+
+        + BECOMES -, BUT AIMED AT A PLACE RATHER THAN ALONG A VECTOR.
+        The first version squared onto each leg's recorded BEARING and
+        reversed its recorded DISTANCE. That reproduces the outbound path
+        only if the pose at the dock is exactly the pose the outbound
+        finished at - and it is not, because the landmark fix corrects it
+        there, by 83mm on run 199.
+
+        The cost was measured. Reversing leg 1 put the obstacle 162mm off the
+        corridor centreline - 32mm from the body - where the route had
+        planned 122mm of clearance and would have put it at 252mm. The rover
+        was 90mm closer to the obstacle than the path it believed it was
+        retracing, and the rear guard stopped it dead, twice, on runs 197 and
+        199.
+
+        So each return leg now steers at the POSITION that outbound leg
+        started from. Same path, same order, still driven in reverse - but
+        any correction the pose has picked up since is absorbed instead of
+        ignored. The distance is recomputed from where the rover actually is,
+        which is what the recorded distance was standing in for all along.
+        """
+        self.log("RETURN: %d leg(s), reversed to the points they started from"
+                 % len(r.legs_driven))
+        for i, (bearing, dist, waypoint) in enumerate(
+                reversed(r.legs_driven), 1):
+            to_wp = G.bearing_deg(self.pose.xy, waypoint)
+            need = G.dist_mm(self.pose.xy, waypoint)
+            self.log("  -- return %d: back to (%.0f, %.0f), %.0fmm away "
+                     "(outbound drove %.0fmm on %+.1f)"
+                     % (i, waypoint[0], waypoint[1], need, dist, bearing))
+            if need < P.MIN_LEG_MM:
+                self.log("     already there")
+                continue
+            # SAY WHETHER THIS LINE IS CLEAR BEFORE DRIVING IT.
+            # The OUTBOUND leg to this waypoint was clear by construction -
+            # the planner chose it. The REVERSE line from wherever the rover
+            # actually is now has never been checked against anything, and
+            # after the dock's landmark fix it is not the same line. Two runs
+            # were stopped by the rear guard on exactly this, and both times
+            # the first thing worth knowing was how much room the route
+            # thought it had.
+            # DROP THE ZONES FIRST, exactly as the planner does. Without
+            # that this warned about the M1 vase - a target, not a hazard -
+            # and reported 54mm on a line that had 143mm of real clearance.
+            # A diagnostic that cries wolf is worse than none: it sent me
+            # looking at the route when the fault was in the pose.
+            gap = P.worst_gap_mm(self.pose.xy, waypoint,
+                                 P.merge_clusters(P.drop_zones(
+                                     self._obstacles)))
+            if gap == float("inf"):
+                self.log("     nothing mapped on this line")
+            elif gap < P.MIN_GAP_MM:
+                self.log("     WARNING: only %.0fmm of body clearance on this "
+                         "line (floor %.0f) - the rear guard will probably "
+                         "stop it" % (gap, P.MIN_GAP_MM))
+            else:
+                self.log("     %.0fmm of body clearance on this line" % gap)
+
+            # to reverse INTO a point, face directly away from it
+            face = G.norm_deg(to_wp + 180.0)
+            if abs(G.diff_deg(face, self.pose.heading)) > TURN_TOL_DEG:
+                ok, _, why = self.turn.to_bearing(
+                    face, "square up to return leg %d" % i)
+                if not ok:
+                    r.note("could not square up for return leg %d: %s"
+                           % (i, why))
+                    break
+            dist = need
+            capped = G.clamp_to_arena(self.pose.xy, face + 180.0, dist)
+            if capped < dist - 1.0:
+                self.log("     shortened %.0f -> %.0fmm to stay in the arena"
+                         % (dist, capped))
+                dist = capped
+            ok, moved, why = self.drive.go(dist, reverse=True,
+                                           label="RETURN %d" % i)
+            if not ok:
+                r.note("return leg %d stopped after %.0f of %.0fmm: %s"
+                       % (i, moved, dist, why))
+                # A BLOCKED LEG IS NOT A FAILED RETURN.
+                # This used to break out of the loop entirely, so one guard
+                # trip on the first leg meant the second never ran and the
+                # rover sat wherever it stopped - 801mm from HOME on run 200,
+                # having got 45mm into a 408mm leg. But the next leg aims at
+                # a DIFFERENT waypoint on a different bearing, and it is
+                # recomputed from wherever the rover actually is, so it is
+                # worth attempting: the thing that blocked this line is very
+                # often not on the next one.
+                # Only give up if the rover has stopped moving at all, which
+                # means turning or reversing is no longer achieving anything.
+                if moved < 20.0:
+                    r.note("no progress at all - abandoning the return")
+                    break
+                self.log("     carrying on to the next leg from here")
+
+        # Square up on the heading the box is set to, so the next run's
+        # re-anchor does not bake a crooked pose into the arena frame.
+        self.turn.to_bearing(G.HOME_HEADING_DEG, "square up at HOME")
+        r.home_error_mm = G.dist_mm(self.pose.xy, G.HOME_XY)
+        self.log("  finished at (%.0f, %.0f), %.0fmm from HOME"
+                 % (self.pose.xy[0], self.pose.xy[1], r.home_error_mm))
+        if r.home_error_mm > HOME_TOL_MM:
+            r.note("finished %.0fmm from HOME, outside the %.0fmm tolerance"
+                   % (r.home_error_mm, HOME_TOL_MM))

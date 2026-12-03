@@ -1,0 +1,51 @@
+#!/bin/bash
+# M1. 2026-11-22 operator "Use M2s planner": M1 drives with M2s proven planner (straight legs + live re-plan,
+# by-position final approach, spray, closed-loop way home through the real leg starts). M1s own turn + line + curve
+# planner refused in the WRO booth (11-21, 11-22 15:25). FPMS_M1_OLD=1 = the old m1_run.py (tag M1-WORKS-20260928 line).
+#   run-m1          plan only - moves nothing
+#   run-m1 --go     do it
+# 2026-12-02: ROS's setup.bash costs ~0.26 s - the warm hand-off (--go) needs none of it, so it is sourced only where
+# python talks ROS (as run-m2step does)
+ros_env() { source /opt/ros/humble/setup.bash; }
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+[ -f "$HOME/.fpms_m1_venue" ] && { set -a; . "$HOME/.fpms_m1_venue"; set +a; }   # venue overrides
+if [ "${FPMS_M1_OLD:-0}" = "1" ]; then
+  ros_env
+  cd "$HOME/fpms_rover2" || exit 1
+  case "$1" in
+    --go) shift; exec python3 -u scripts/m1_run.py --run "$@" ;;
+    *)    exec python3 -u scripts/m1_run.py "$@" ;;
+  esac
+fi
+# 2026-12-02 roadmap steps 3+4: M1 SIMPLE is the default - start where it stands, Rover 1 A* to M1, close-in on the
+# pot by its LiDAR range, spray, A* back to the START in reverse, square up (scripts/m1_simple.py).
+# FPMS_M1_M2PLANNER=1 = the M2-planner M1 below (2026-11-22..12-01).
+# 2026-12-02 WARM START (operator: "plans properly in 0.4 seconds"): fpms-m1-warm.service keeps an M1 SIMPLE pre-loaded
+# (run-m1 --warm-service). --go hands it the go via m1_warm_client.py; exit 99 = none ready -> the cold start below,
+# with Cortex's ready.py --release first (Cortex passes FPMS_RELEASE instead of running it). FPMS_M1_COLD=1 = cold.
+if [ "${FPMS_M1_M2PLANNER:-0}" != "1" ]; then
+  cd "$HOME/m2-flawless/fpms_rover2" || exit 1
+  case "$1" in
+    --warm-service) ros_env; exec python3 -u scripts/m1_simple.py --run --warm "$HOME/.m1warm" ;;
+    --go) shift
+          python3 -u scripts/m1_warm_client.py "$@"; rc=$?
+          [ $rc -ne 99 ] && exit $rc
+          ros_env
+          if [ -n "${FPMS_RELEASE+x}" ]; then python3 -u "$HOME/fpms_rover2/scripts/ready.py" --release $FPMS_RELEASE || exit $?; fi
+          echo "(no warm M1 ready - cold start)"
+          exec python3 -u scripts/m1_simple.py --run "$@" ;;
+    *)    ros_env; exec python3 -u scripts/m1_simple.py "$@" ;;
+  esac
+fi
+ros_env
+# M1 settings for M2s planner (venue file can override): spray with the nose ~200 mm from the pot (11-20 sprayed at
+# ~100 mm, 11-21 operator "100mm too close"), the route ends ~440 mm from the pot centre, no M2 aim bias.
+export M2_FINAL_STANDOFF_MM="${M1_FINAL_STANDOFF_MM:-400}"
+export M2_STOP_MM="${M1_STOP_CENTRE_MM:-440}"
+export M2_AIM_BIAS_DEG="${M1_AIM_BIAS_DEG:-0}"
+cd "$HOME/m2-flawless/fpms_rover2" || exit 1
+case "$1" in
+  --go) shift; exec python3 -u scripts/m2_run.py --run --target M1 "$@" ;;
+  *)    exec python3 -u scripts/m2_run.py --target M1 "$@" ;;
+esac

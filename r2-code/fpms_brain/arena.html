@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPMS Arena</title>
+<!--
+  The INTERNATIONALS_ROVER2 arena view, rebuilt on ROS topics.
+
+  Visual identity is deliberately preserved - same palette, same fixed arena
+  with the rover moving inside it, same 370mm route corridor, same robot
+  rectangle - because that is what the operator reads at a glance.
+
+  What is NEW, and why:
+
+   * A STALENESS CONTRACT. Every value is aged in the browser from the moment
+     it ARRIVES; no payload timestamp is trusted (a dead publisher echoing an
+     old stamp, and a Pi/laptop clock disagreement, both defeat that). Past
+     STALE_S a reading is greyed and badged. A stale LiDAR renders as ABSENT
+     rather than a frozen-but-plausible map. The Flask dashboard had no
+     staleness handling at all - a dead backend drew convincing numbers
+     forever, which is how you trust a rover that is not there.
+
+   * STOP IS A TOPIC ON ITS OWN SOCKET. The main socket carries 10Hz LiDAR
+     and a send() queues behind whatever is already buffered in it. A panic
+     button that can be busy is not a panic button. /estop is one hop; the
+     service route is five processes deep.
+
+   * ROSOUT AT >=WARN. ROS 2 rosbridge never sends status frames - a bad
+     subscribe is TOTAL SILENCE - and a topic-whitelist rejection is logged
+     at WARN. This is the only way such a failure is ever visible here.
+
+  Every topic below is inside rosbridge's topics_glob. Anything outside it is
+  accepted and then silently never delivered, so asking would be worse than
+  useless.
+-->
+<style>
+  :root{--bg:#040911;--panel:#071629;--line:#28506f;--map:#020711;
+        --head:#00b7ff;--ink:#e8f7ff;--dim:#98d4ff;--stale:#7d8fa0;
+        --ok:#3af07a;--warn:#ffbf00;--bad:#ff4b70;--arena:#00ff88}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;
+       font:13px/1.4 Consolas,ui-monospace,monospace}
+  #top{height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;
+       background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;color:var(--bad);letter-spacing:4px;font-weight:900}
+  .chip{padding:3px 9px;border:1px solid var(--line);border-radius:3px;
+        font-size:11px;background:#040e1a;white-space:nowrap}
+  .ok{color:var(--ok);border-color:#1c5c3a}.bad{color:var(--bad);border-color:#5c1c2c}
+  .warn{color:var(--warn);border-color:#5c471c}.stale{color:var(--stale);
+        text-decoration:line-through}
+  main{display:grid;grid-template-columns:1fr 380px;gap:8px;padding:8px;
+       height:calc(100vh - 52px)}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;
+         padding:8px;min-width:0;overflow:auto}
+  .h{color:var(--head);letter-spacing:3px;font-weight:900;font-size:13px;
+     border-bottom:1px solid var(--line);padding-bottom:4px;margin:0 0 8px}
+  #mapbox{position:relative;height:100%;min-height:320px}
+  canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--map)}
+  #pos{position:absolute;left:8px;top:8px;z-index:10;background:rgba(4,14,26,.85);
+       border:1px solid var(--line);border-radius:3px;padding:6px 9px;font-size:12px}
+  table{width:100%;border-collapse:collapse}
+  td{padding:2px 0}td:first-child{color:var(--dim);white-space:nowrap;padding-right:8px}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  button{font:inherit;color:var(--ink);background:#0e2942;border:1px solid var(--line);
+         border-radius:3px;padding:7px;cursor:pointer;width:100%}
+  button:hover:not(:disabled){border-color:var(--head)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .green{background:#0d3a22;border-color:#1c5c3a;color:var(--ok)}
+  .danger{background:#3a1220;border-color:#5c1c2c;color:var(--bad);font-weight:900}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .stack{display:flex;flex-direction:column;gap:6px}
+  pre{margin:0;white-space:pre-wrap;word-break:break-word;max-height:150px;
+      overflow:auto;background:var(--map);border:1px solid var(--line);
+      border-radius:3px;padding:6px;font-size:11px;color:var(--dim)}
+  .note{color:var(--dim);font-size:11px;margin-top:5px}
+</style>
+</head>
+<body>
+<div id="top">
+  <h1>FPMS ARENA</h1>
+  <span id="c_link"  class="chip bad">LINK DOWN</span>
+  <span id="c_stop"  class="chip">STOP LINK</span>
+  <span id="c_estop" class="chip">ESTOP --</span>
+  <span id="c_arm"   class="chip">ARM --</span>
+  <span id="c_scan"  class="chip">SCAN --</span>
+  <span id="c_batt"  class="chip">BATT --</span>
+  <span id="c_clock" class="chip"></span>
+</div>
+
+<main>
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div id="mapbox">
+      <canvas id="grid"></canvas>
+      <canvas id="dyn"></canvas>
+      <div id="pos"><b>ROBOT POSITION</b><br><span id="posv">--</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="h">MISSION</div>
+    <div class="stack">
+      <button class="danger" id="b_stop">STOP &nbsp;(space)</button>
+      <div class="g2">
+        <button id="b_arm">ARM</button>
+        <button id="b_disarm">DISARM</button>
+      </div>
+      <button class="green" id="b_run" disabled>RUN M2</button>
+      <div class="g2">
+        <button id="b_plan">PLAN M2</button>
+        <button id="b_reset">RESET POSE</button>
+      </div>
+    </div>
+    <div class="note" id="runwhy">RUN needs: link up, scan+pose fresh, ARM within 60s.</div>
+
+    <div class="h" style="margin-top:12px">TELEMETRY</div>
+    <table id="tbl"></table>
+
+    <div class="h" style="margin-top:12px">PERCEPTION</div>
+    <div class="note" id="percept">waiting&hellip;</div>
+
+    <div class="h" style="margin-top:12px">EVENTS</div>
+    <pre id="log">starting&hellip;</pre>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ---- arena geometry. THE ARENA IS FIXED, THE ROVER MOVES. Never rotate the world.
+var ARENA_W=1000, ARENA_H=1200;
+var VIEW_MIN=-120, VIEW_MAX_X=ARENA_W+120, VIEW_MAX_Y=ARENA_H+120;
+var ROBOT_W=230, NOSE=160, TAIL=-80;
+var ROUTE_RADIUS=185;              // 370mm corridor
+var WAYPOINTS=[{n:"HOME",x:842.5,y:157.5,c:"#3af07a"},
+               {n:"M1",  x:90,   y:1110, c:"#ff4b70"},
+               {n:"M2",  x:880,  y:1075, c:"#ffbf00"}];
+var STALE_S=3.0;
+
+var $=function(i){return document.getElementById(i)};
+var lines=[];
+function log(m){lines.push("["+new Date().toLocaleTimeString()+"] "+m);
+  if(lines.length>200)lines.shift();
+  var e=$("log");e.textContent=lines.join("\n");e.scrollTop=e.scrollHeight;}
+function chip(el,t,c){el.textContent=t;el.className="chip"+(c?" "+c:"");}
+
+// ---- staleness: age everything from ARRIVAL, never from a payload stamp.
+var F={};                                   // key -> {v, t}
+function mark(k,v){F[k]={v:v,t:performance.now()};}
+function age(k){var f=F[k];return f?(performance.now()-f.t)/1000:Infinity;}
+function val(k,d){var f=F[k];return (f&&age(k)<=STALE_S)?f.v:(d===undefined?null:d);}
+function fresh(k){return age(k)<=STALE_S;}
+
+// ---- rosbridge, raw JSON over a plain WebSocket. No roslibjs, no CDN:
+//      the rover runs on an isolated hotspot with no internet route.
+function RB(url,onopen){
+  var self={ws:null,ready:false,back:500,subs:[],advs:[]};
+  function open(){
+    try{self.ws=new WebSocket(url);}catch(e){return setTimeout(open,self.back);}
+    self.ws.onopen=function(){
+      self.ready=true;self.back=500;
+      // rosbridge keeps NO state across a dropped socket: re-send everything.
+      self.advs.forEach(function(a){send(a)});
+      self.subs.forEach(function(s){send(s)});
+      if(onopen)onopen();
+    };
+    self.ws.onclose=function(){self.ready=false;
+      setTimeout(open,self.back);self.back=Math.min(self.back*1.6,4000);};
+    self.ws.onerror=function(){};
+    self.ws.onmessage=function(e){
+      var m;try{m=JSON.parse(e.data);}catch(err){return;}   // NaN can appear
+      if(m.op==="publish"&&self.onmsg)self.onmsg(m.topic,m.msg);
+      else if(m.op==="service_response"&&self.onsvc)self.onsvc(m);
+    };
+  }
+  function send(o){if(self.ws&&self.ready){try{self.ws.send(JSON.stringify(o));return true}catch(e){}}return false}
+  self.send=send;
+  self.subscribe=function(t,ty,thr){var s={op:"subscribe",topic:t,type:ty,
+    throttle_rate:thr||0,queue_length:1};self.subs.push(s);send(s);};
+  self.advertise=function(t,ty){var a={op:"advertise",topic:t,type:ty};
+    self.advs.push(a);send(a);};
+  self.publish=function(t,ty,msg){self.advertise(t,ty);return send({op:"publish",topic:t,msg:msg});};
+  self.call=function(s,ty,args){return send({op:"call_service",service:s,type:ty,args:args||{},id:"c"+(Math.random())});};
+  open();return self;
+}
+var HOST=location.hostname||"127.0.0.1";
+var main=RB("ws://"+HOST+":9090",function(){chip($("c_link"),"LINK UP","ok");log("rosbridge connected");});
+// STOP gets its OWN socket, subscribed to nothing, so its buffer is empty by
+// construction and a 10Hz LiDAR can never queue in front of the stop.
+var stopSock=RB("ws://"+HOST+":9090",function(){chip($("c_stop"),"STOP LINK","ok");});
+
+var TOPICS=[
+  ["/scan_lidar","sensor_msgs/msg/LaserScan",100],
+  ["/fpms/mission/x_mm","std_msgs/msg/Float32",200],
+  ["/fpms/mission/y_mm","std_msgs/msg/Float32",200],
+  ["/fpms/mission/heading_deg","std_msgs/msg/Float32",200],
+  ["/fpms/mission/state","std_msgs/msg/String",500],
+  ["/fpms/mission/phase","std_msgs/msg/String",500],
+  ["/fpms/mission/armed","std_msgs/msg/Bool",300],
+  ["/fpms/mission/batt_v","std_msgs/msg/Float32",1000],
+  ["/fpms/mission/front_mm","std_msgs/msg/Float32",300],
+  ["/fpms/mission/lidar_ok","std_msgs/msg/Bool",1000],
+  ["/fpms/brain/objects","std_msgs/msg/String",300],
+  ["/fpms/plan/route","std_msgs/msg/String",500],
+  ["/fpms/console/keepout_state","std_msgs/msg/String",1000],
+  ["/fpms/events","std_msgs/msg/String",200],
+  ["/estop","std_msgs/msg/Bool",300],
+  ["/rosout","rcl_interfaces/msg/Log",200]
+];
+TOPICS.forEach(function(t){main.subscribe(t[0],t[1],t[2])});
+
+var scan=null,objects=null,route=null,keepouts=[],scanN=0;
+main.onmsg=function(topic,msg){
+  if(topic==="/scan_lidar"){scan=msg;scanN++;mark("scan",msg);}
+  else if(topic==="/fpms/mission/x_mm")mark("x",msg.data);
+  else if(topic==="/fpms/mission/y_mm")mark("y",msg.data);
+  else if(topic==="/fpms/mission/heading_deg")mark("hdg",msg.data);
+  else if(topic==="/fpms/mission/state")mark("state",msg.data);
+  else if(topic==="/fpms/mission/phase")mark("phase",msg.data);
+  else if(topic==="/fpms/mission/armed"){mark("armed",msg.data);
+    chip($("c_arm"),"ARM "+(msg.data?"ARMED":"safe"),msg.data?"warn":"ok");}
+  else if(topic==="/fpms/mission/batt_v")mark("batt",msg.data);
+  else if(topic==="/fpms/mission/front_mm")mark("front",msg.data);
+  else if(topic==="/fpms/brain/objects"){
+    try{objects=JSON.parse(msg.data);mark("obj",objects);}catch(e){}
+    if(objects&&objects.note)$("percept").textContent=objects.note;}
+  else if(topic==="/fpms/plan/route"){try{route=JSON.parse(msg.data);mark("route",route);}catch(e){}}
+  else if(topic==="/fpms/console/keepout_state"){
+    try{keepouts=(JSON.parse(msg.data).keepouts)||[];}catch(e){}}
+  else if(topic==="/fpms/events")log(msg.data);
+  else if(topic==="/estop"){mark("estop",msg.data);
+    chip($("c_estop"),"ESTOP "+(msg.data?"ASSERTED":"clear"),msg.data?"bad":"ok");}
+  else if(topic==="/rosout"){
+    // >=30 (WARN), not >=40: a whitelist rejection is logged at WARN and is
+    // the commonest silent failure on this stack.
+    if(msg.level>=30)log("ROS "+(msg.name||"?")+": "+msg.msg);}
+};
+main.onsvc=function(m){
+  var v=m.values,d="";                     // string on failure, object on success
+  if(typeof v==="string")d=" - "+v; else if(v&&v.message)d=" - "+v.message;
+  log("service "+(m.result!==false&&!(v&&v.success===false)?"OK":"FAILED")+d);
+};
+
+// ---- canvas
+var g=$("grid"),d=$("dyn"),gc=g.getContext("2d"),dc=d.getContext("2d");
+var scale=1,ox=0,oy=0;
+function mmToPix(x,y){return[ox+x*scale, oy-y*scale];}
+function pixToMm(px,py){return[(px-ox)/scale,(oy-py)/scale];}
+// Arena convention: theta 0 = +Y (up the arena), CLOCKWISE positive.
+// rx = right of the robot, ry = forward.
+function robotToWorld(rx,ry,x,y,th){
+  var c=Math.cos(th),s=Math.sin(th);
+  return [x+rx*c+ry*s, y-rx*s+ry*c];
+}
+function resize(){
+  var b=$("mapbox").getBoundingClientRect();
+  g.width=d.width=Math.max(50,Math.floor(b.width));
+  g.height=d.height=Math.max(50,Math.floor(b.height));
+  scale=Math.min(g.width/(VIEW_MAX_X-VIEW_MIN),g.height/(VIEW_MAX_Y-VIEW_MIN))*0.96;
+  ox=g.width/2-(VIEW_MIN+VIEW_MAX_X)/2*scale;
+  oy=g.height/2+(VIEW_MIN+VIEW_MAX_Y)/2*scale;
+  drawGrid();
+}
+function drawGrid(){
+  gc.clearRect(0,0,g.width,g.height);
+  var a=mmToPix(VIEW_MIN,VIEW_MAX_Y),b=mmToPix(VIEW_MAX_X,VIEW_MIN);
+  gc.fillStyle="rgba(0,55,28,.20)";gc.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);
+  for(var x=Math.ceil(VIEW_MIN/100)*100;x<=VIEW_MAX_X;x+=100){
+    var p=mmToPix(x,0);gc.strokeStyle=(x%500)?"rgba(80,190,255,.16)":"rgba(80,190,255,.36)";
+    gc.beginPath();gc.moveTo(p[0],a[1]);gc.lineTo(p[0],b[1]);gc.stroke();}
+  for(var y=Math.ceil(VIEW_MIN/100)*100;y<=VIEW_MAX_Y;y+=100){
+    var q=mmToPix(0,y);gc.strokeStyle=(y%500)?"rgba(80,190,255,.16)":"rgba(80,190,255,.36)";
+    gc.beginPath();gc.moveTo(a[0],q[1]);gc.lineTo(b[0],q[1]);gc.stroke();}
+  var t=mmToPix(0,ARENA_H),u=mmToPix(ARENA_W,0);
+  gc.strokeStyle="#00ff88";gc.lineWidth=3;gc.strokeRect(t[0],t[1],u[0]-t[0],u[1]-t[1]);
+  gc.fillStyle="rgba(0,255,136,.06)";gc.fillRect(t[0],t[1],u[0]-t[0],u[1]-t[1]);
+  gc.fillStyle="#00ff88";gc.font="bold 10px Consolas";gc.textAlign="center";
+  gc.fillText(ARENA_W+" x "+ARENA_H+"mm  (floor-marked, no walls)",(t[0]+u[0])/2,u[1]+14);
+  gc.textAlign="left";
+}
+function drawDyn(){
+  dc.clearRect(0,0,d.width,d.height);
+  var px=val("x"),py=val("y"),hd=val("hdg");
+  var have=(px!==null&&py!==null&&hd!==null);
+  var th=have?hd*Math.PI/180:0;
+
+  // LiDAR - the only thing rotated on the client
+  var sc=val("scan");
+  if(sc&&have){
+    dc.fillStyle=fresh("scan")?"rgb(240,210,255)":"#7d8fa0";
+    for(var i=0;i<sc.ranges.length;i++){
+      var r=sc.ranges[i];
+      if(r===null||!isFinite(r)||r<=0.02||r>sc.range_max)continue;  // 0/inf = no return
+      var ang=sc.angle_min+i*sc.angle_increment;
+      var w=robotToWorld(-Math.sin(ang)*r*1000,Math.cos(ang)*r*1000,px,py,th);
+      var p=mmToPix(w[0],w[1]);dc.fillRect(p[0]-1.5,p[1]-1.5,3,3);
+    }
+  }
+  // operator keep-outs
+  keepouts.forEach(function(k){
+    var p=mmToPix(k.x_mm,k.y_mm),r=(k.r_mm||120)*scale;
+    dc.fillStyle="rgba(255,75,112,0.35)";dc.strokeStyle="#ff4b70";dc.lineWidth=2;
+    dc.beginPath();dc.arc(p[0],p[1],r,0,6.2832);dc.fill();dc.stroke();
+    dc.fillStyle="#ff4b70";dc.font="bold 11px Consolas";dc.textAlign="center";
+    dc.fillText("NO-GO (not planned)",p[0],p[1]-r-4);dc.textAlign="left";});
+  // perceived objects, arena frame
+  if(objects&&objects.objects){
+    objects.objects.forEach(function(o){
+      if(o.ax===undefined)return;
+      var p=mmToPix(o.ax,o.ay);
+      var col=o.kind==="zone"?"#ffbf00":o.kind==="wall"?"#4a6f9c":
+              o.kind==="room"?"rgba(255,165,0,.55)":"#ff4b70";
+      dc.strokeStyle=col;dc.lineWidth=2;
+      var rr=Math.max(4,Math.min(22,(o.width||60)*scale/2));
+      dc.beginPath();dc.arc(p[0],p[1],rr,0,6.2832);dc.stroke();
+      if(o.kind==="zone"){dc.fillStyle=col;dc.font="bold 10px Consolas";
+        dc.fillText("ZONE "+Math.round(o.near)+"mm",p[0]+rr+3,p[1]+3);}
+    });
+  }
+  // route corridor + spine
+  var rt=val("route");
+  if(rt&&rt.waypoints&&rt.waypoints.length>1){
+    var pts=rt.waypoints.map(function(w){return mmToPix(w.x_mm,w.y_mm)});
+    dc.lineJoin=dc.lineCap="round";
+    [[ "rgba(58,240,122,.18)",ROUTE_RADIUS*2*scale],["#3af07a",4]].forEach(function(s){
+      dc.beginPath();pts.forEach(function(p,i){i?dc.lineTo(p[0],p[1]):dc.moveTo(p[0],p[1])});
+      dc.strokeStyle=s[0];dc.lineWidth=s[1];dc.stroke();});
+  }
+  // fixed waypoints
+  WAYPOINTS.forEach(function(w){
+    var p=mmToPix(w.x,w.y);dc.strokeStyle=w.c;dc.lineWidth=2;
+    dc.beginPath();dc.arc(p[0],p[1],12,0,6.2832);dc.stroke();
+    dc.fillStyle=w.c;dc.font="bold 11px Consolas";dc.textAlign="center";
+    dc.fillText(w.n,p[0],p[1]-16);dc.textAlign="left";});
+  // robot
+  if(have){
+    var stale=!(fresh("x")&&fresh("y"));
+    var v=[[-ROBOT_W/2,NOSE],[ROBOT_W/2,NOSE],[ROBOT_W/2,TAIL],[-ROBOT_W/2,TAIL]];
+    dc.beginPath();
+    v.forEach(function(p0,i){var w=robotToWorld(p0[0],p0[1],px,py,th),q=mmToPix(w[0],w[1]);
+      i?dc.lineTo(q[0],q[1]):dc.moveTo(q[0],q[1]);});
+    dc.closePath();
+    dc.fillStyle=stale?"rgba(125,143,160,.25)":"rgba(0,183,255,.3)";
+    dc.strokeStyle=stale?"#7d8fa0":"#00b7ff";dc.lineWidth=2;dc.fill();dc.stroke();
+    var n=robotToWorld(0,NOSE+40,px,py,th),c0=robotToWorld(0,0,px,py,th);
+    var np=mmToPix(n[0],n[1]),cp=mmToPix(c0[0],c0[1]);
+    dc.beginPath();dc.moveTo(cp[0],cp[1]);dc.lineTo(np[0],np[1]);
+    dc.strokeStyle="#ff4b70";dc.lineWidth=3;dc.stroke();
+    if(stale){dc.fillStyle="#ff4b70";dc.font="bold 11px Consolas";
+      dc.fillText("POSE STALE",np[0]+6,np[1]);}
+    // front-clearance arc: the "why did it stop" graphic
+    var fm=val("front");
+    if(fm!==null&&fm>0){
+      var rad=fm*scale, a0=th-0.45, a1=th+0.45;
+      dc.strokeStyle=fm<=400?"#ff4b70":"#00b7ff";dc.lineWidth=2;dc.setLineDash([5,4]);
+      dc.beginPath();
+      for(var k=0;k<=20;k++){var aa=a0+(a1-a0)*k/20;
+        var w2=robotToWorld(Math.sin(aa-th)*fm,Math.cos(aa-th)*fm,px,py,th);
+        var q2=mmToPix(w2[0],w2[1]);k?dc.lineTo(q2[0],q2[1]):dc.moveTo(q2[0],q2[1]);}
+      dc.stroke();dc.setLineDash([]);
+    }
+  }else{
+    dc.fillStyle="#ff4b70";dc.font="bold 14px Consolas";dc.textAlign="center";
+    dc.fillText("NO POSE",d.width/2,d.height/2);dc.textAlign="left";
+  }
+  if(!sc||!fresh("scan")){
+    dc.fillStyle="#ff4b70";dc.font="bold 13px Consolas";
+    dc.fillText("LIDAR ABSENT",12,20);
+  }
+}
+
+// ---- the only renderer of values; message handlers just mark()
+function tick(){
+  var px=val("x"),py=val("y"),hd=val("hdg");
+  $("posv").innerHTML = (px===null)?"<span class='stale'>no pose</span>" :
+    "<b>X</b> "+Math.round(px)+"mm &nbsp;<b>Y</b> "+Math.round(py)+
+    "mm &nbsp;<b>HDG</b> "+Number(hd).toFixed(1)+"&deg;";
+  var b=val("batt");
+  chip($("c_batt"),"BATT "+(b===null?"--":Number(b).toFixed(1)+"V"),
+       b===null?"":(b>12.0?"ok":(b>11.4?"warn":"bad")));
+  chip($("c_scan"),"SCAN "+(fresh("scan")?(scan?scan.ranges.length+"pts":"--"):"STALE"),
+       fresh("scan")?"ok":"bad");
+  var rows=[["state",val("state","--")],["phase",val("phase","--")],
+    ["front",val("front")===null?"--":Math.round(val("front"))+" mm"],
+    ["scan msgs",scanN],
+    ["scan age",age("scan")===Infinity?"--":age("scan").toFixed(1)+"s"],
+    ["pose age",age("x")===Infinity?"--":age("x").toFixed(1)+"s"],
+    ["objects",objects?objects.n:"--"]];
+  $("tbl").innerHTML=rows.map(function(r){
+    return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>";}).join("");
+  // two-man rule: ARM within 60s, and scan+pose fresh
+  var armOk=(performance.now()-armT)<60000;
+  var ok=main.ready&&fresh("scan")&&fresh("x")&&armOk;
+  $("b_run").disabled=!ok;
+  $("runwhy").textContent = ok ? "RUN allowed." :
+    (!main.ready?"no rosbridge link.":!fresh("scan")?"LiDAR stale.":
+     !fresh("x")?"pose stale.":"press ARM first (valid 60s).");
+  $("c_clock").textContent=new Date().toLocaleTimeString();
+  drawDyn();
+}
+
+// ---- controls
+var armT=-1e9;
+function stopAll(){
+  // topic first, on the dedicated socket: one hop, cannot be queued behind
+  // a 10Hz LiDAR, and needs no request/response round trip.
+  var sent=stopSock.publish("/estop","std_msgs/msg/Bool",{data:true});
+  if(!sent){sent=main.publish("/estop","std_msgs/msg/Bool",{data:true});
+    log("STOP via MAIN socket (stop socket down)");}
+  else log("STOP via dedicated socket");
+  main.call("/fpms/stop","std_srvs/srv/Trigger",{});
+  main.call("/fpms/arm","std_srvs/srv/SetBool",{data:false});
+  armT=-1e9;
+}
+$("b_stop").onclick=stopAll;
+document.addEventListener("keydown",function(e){
+  if(e.code==="Space"){e.preventDefault();stopAll();}});
+$("b_arm").onclick=function(){armT=performance.now();
+  main.call("/fpms/arm","std_srvs/srv/SetBool",{data:true});log("ARM (60s window)");};
+$("b_disarm").onclick=function(){armT=-1e9;
+  main.call("/fpms/arm","std_srvs/srv/SetBool",{data:false});};
+$("b_run").onclick=function(){main.call("/fpms/run_m2","std_srvs/srv/Trigger",{});
+  armT=-1e9;log("RUN M2 (arm window consumed)");};
+$("b_plan").onclick=function(){main.call("/fpms/plan_m2","std_srvs/srv/Trigger",{});};
+$("b_reset").onclick=function(){main.call("/fpms/reset_pose","std_srvs/srv/Trigger",{});};
+d.addEventListener("contextmenu",function(e){
+  e.preventDefault();var r=d.getBoundingClientRect();
+  var mm=pixToMm(e.clientX-r.left,e.clientY-r.top);
+  main.publish("/fpms/console/keepout","std_msgs/msg/String",
+    {data:JSON.stringify({op:"add",x_mm:mm[0],y_mm:mm[1],r_mm:120})});
+  log("keepout requested at "+Math.round(mm[0])+","+Math.round(mm[1]));});
+
+window.addEventListener("resize",resize);
+resize();setInterval(tick,200);
+log("arena view up; rosbridge ws://"+HOST+":9090");
+</script>
+</body>
+</html>

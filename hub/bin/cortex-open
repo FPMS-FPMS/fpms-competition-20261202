@@ -1,0 +1,39 @@
+#!/bin/bash
+# cortex-open [tab] - open FPMS Cortex as its app window ON A GIVEN TAB (default: map).
+# Used by fpms-rover-watch when Rover 1 connects.
+#
+# Cortex routes tabs by URL hash (app.js: location.hash -> panel id), but
+# /usr/local/bin/fpms-app hard-codes the URL and is root-owned, so this mirrors
+# its engine/profile/flags with "#<tab>" appended. Keep the flags in step with
+# fpms-app - in particular --class=FPMS-Cortex, which fpms-light/fpms-smooth grep.
+#
+# An already-open Cortex window is closed first: launching into the running
+# engine would add a second window rather than retarget the first.
+set -u
+TAB="${1:-map}"
+ENGINE="/mnt/fpms-fast/bench/browsers/ugc/ungoogled-chromium-154.0.8037.57-1-x86_64_linux/chrome"   # = fpms-app (Brave engine deleted)
+PROFILE="/mnt/fpms-fast/cortex-profile"   # = fpms-app
+PORT="${FPMS_CORTEX_PORT:-8770}"
+
+# Backend down: let the real launcher start it (and its window), then retarget.
+if ! (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then
+    /usr/local/bin/fpms-app >/dev/null 2>&1 &
+    for _ in $(seq 1 100); do
+        wmctrl -lx | grep -q 'FPMS-Cortex' && break
+        sleep 0.1
+    done
+fi
+
+if wmctrl -lx | grep -q 'FPMS-Cortex'; then
+    wmctrl -x -c FPMS-Cortex
+    for _ in $(seq 1 50); do
+        wmctrl -lx | grep -q 'FPMS-Cortex' || break
+        sleep 0.1
+    done
+fi
+
+exec "$ENGINE" --app="http://127.0.0.1:$PORT/#$TAB" --user-data-dir="$PROFILE" \
+    --class=FPMS-Cortex --window-size=1600,980 --no-first-run --no-default-browser-check \
+    --disable-features=Translate,MediaRouter \
+    --render-node-override=/dev/dri/by-path/pci-0000:00:02.0-render \
+    --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy >/dev/null 2>&1

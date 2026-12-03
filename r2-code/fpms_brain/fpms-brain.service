@@ -1,0 +1,26 @@
+[Unit]
+Description=FPMS ROS brain (TF, slam_toolbox, cmd_vel->duty shim, perception, Nav2)
+Documentation=file:/home/ubuntu/fpms_brain/bringup.sh
+# The hardware owners must be up first: the bridge owns the motor board and
+# the agent owns the scanner. phase6 cannot run at the same time as either -
+# they contend for the same two ttys.
+After=network-online.target fpms-stm32-bridge.service fpms-rover-agent.service
+Wants=fpms-stm32-bridge.service fpms-rover-agent.service
+Conflicts=fpms-phase6.service
+
+[Service]
+Type=forking
+User=ubuntu
+WorkingDirectory=/home/ubuntu/fpms_brain
+Environment=ROS_DOMAIN_ID=20
+Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+# Let the hardware bridges settle and start publishing before Nav2 looks for
+# /odom_raw and /scan_lidar.
+ExecStartPre=/bin/sleep 12
+ExecStart=/bin/bash -lc '/home/ubuntu/fpms_brain/bringup.sh up'
+ExecStop=-/bin/bash -lc '/home/ubuntu/fpms_brain/bringup.sh down || true'
+RemainAfterExit=yes
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

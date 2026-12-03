@@ -1,0 +1,12 @@
+[Unit]
+Description=FPMS Rover 2 self-heal: restart LiDAR/pose/motor/water units whose data stops (2026-11-11)
+After=fpms-lidar-ros.service fpms-pose.service fpms-stm32-bridge.service fpms-waterd.service
+
+[Service]
+Type=simple
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash; export HOME=/root ROS_LOG_DIR=/var/log/fpms-ros ROS_DOMAIN_ID=20 FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml PYTHONUNBUFFERED=1; exec python3 /home/ubuntu/fpms_rover2/scripts/fpms_selfheal.py'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

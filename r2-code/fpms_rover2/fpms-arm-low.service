@@ -1,0 +1,13 @@
+[Unit]
+Description=FPMS Rover 2: refill tube (S4) to its lowest at boot (operator 2026-11-11)
+After=fpms-stm32-bridge.service
+Wants=fpms-stm32-bridge.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=20 FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml; exec python3 /home/ubuntu/fpms_rover2/scripts/arm_low.py'
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target

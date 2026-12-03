@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPMS ROS Dashboard</title>
+<!--
+  Speaks raw rosbridge JSON over a plain WebSocket. No roslibjs, no CDN, no
+  build step: the rover runs on an isolated hotspot with no internet, so
+  anything fetched from outside would simply never load.
+
+  IT WORKS WITHIN THE ROSBRIDGE WHITELIST, NOT AROUND IT.
+  /etc/fpms/rosbridge_params.yaml sets
+    topics_glob   [/estop,/fpms/*,/clicked_point,/scan_lidar,/odom_raw,/odom,
+                   /imu,/battery,/wheel_ticks,/wheel_duty,/fpms_health,
+                   /diagnostics,/rosout]
+    services_glob [/fpms/*]
+  deliberately, so no browser tab can turn a wheel by publishing a topic.
+  /cmd_vel, /cmd_duty, /goal_pose, /map and /tf are NOT in that list, and a
+  subscribe to them is accepted with NO error and then delivers nothing
+  forever - a silent failure that looks exactly like a dead topic. So this
+  page never asks for them. Commands go through the /fpms/* SERVICES, which
+  is the path the whitelist was written to allow.
+-->
+<style>
+  :root{--bg:#0b1220;--panel:#111c2e;--line:#1e3350;--ink:#dbe7f5;--dim:#7d93ad;
+        --ok:#3ddc84;--warn:#ffbf3f;--bad:#ff5470;--acc:#4aa8ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:13px/1.45 ui-monospace,Consolas,Menlo,monospace}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;
+         background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{font-size:14px;margin:0;letter-spacing:.06em}
+  .pill{padding:3px 9px;border-radius:999px;border:1px solid var(--line);
+        background:#0d1728;font-size:11px;white-space:nowrap}
+  .ok{color:var(--ok);border-color:#1c5c3a}
+  .bad{color:var(--bad);border-color:#5c1c2c}
+  .warn{color:var(--warn);border-color:#5c471c}
+  main{display:grid;grid-template-columns:minmax(320px,1fr) 340px;gap:12px;padding:12px}
+  @media(max-width:880px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+        padding:10px 12px;min-width:0}
+  .card h2{font-size:11px;margin:0 0 8px;color:var(--dim);letter-spacing:.12em;
+           text-transform:uppercase;font-weight:600}
+  canvas{width:100%;height:auto;display:block;background:#070d18;
+         border:1px solid var(--line);border-radius:8px}
+  table{width:100%;border-collapse:collapse}
+  td{padding:3px 0}
+  td:first-child{color:var(--dim);white-space:nowrap;padding-right:10px}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  button{font:inherit;color:var(--ink);background:#16263d;border:1px solid var(--line);
+         border-radius:7px;padding:8px 10px;cursor:pointer;width:100%}
+  button:hover:not(:disabled){border-color:var(--acc)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.go{background:#123a25;border-color:#1c5c3a;color:var(--ok)}
+  button.stop{background:#3a1220;border-color:#5c1c2c;color:var(--bad);font-weight:700}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stack{display:flex;flex-direction:column;gap:8px}
+  pre{margin:0;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto;
+      background:#070d18;border:1px solid var(--line);border-radius:8px;padding:8px;
+      font-size:11px;color:var(--dim)}
+  .note{color:var(--dim);font-size:11px;margin-top:6px}
+  .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim);margin-top:6px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>FPMS &middot; ROS DASHBOARD</h1>
+  <span id="s_ws"    class="pill bad">rosbridge: connecting</span>
+  <span id="s_arm"   class="pill">arm: --</span>
+  <span id="s_scan"  class="pill">scan: --</span>
+  <span id="s_state" class="pill">mission: --</span>
+  <span id="s_estop" class="pill">estop: --</span>
+  <span id="s_batt"  class="pill">batt: --</span>
+  <span id="s_water" class="pill">water: --</span>
+</header>
+
+<main>
+  <div class="stack">
+    <div class="card">
+      <h2>LiDAR &middot; robot frame (up = forward)</h2>
+      <canvas id="cv" width="720" height="520"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#dbe7f5"></i>scan</span>
+        <span><i class="dot" style="background:#3ddc84"></i>zone</span>
+        <span><i class="dot" style="background:#ff5470"></i>obstacle</span>
+        <span><i class="dot" style="background:#4a6f9c"></i>wall</span>
+      </div>
+      <div class="note" id="percept">perception: waiting&hellip;</div>
+    </div>
+    <div class="card">
+      <h2>Camera &middot; what the rover sees</h2>
+      <img id="cam" alt="camera frame"
+           style="width:100%;display:block;border-radius:6px;
+                  border:1px solid var(--line);background:#0d1728">
+      <div class="grid2" style="margin-top:8px">
+        <button id="b_cam_live">PAUSE</button>
+        <button id="b_cam_snap">OPEN FRAME</button>
+      </div>
+      <div class="note" id="cam_state">camera: waiting&hellip;</div>
+      <div class="note">The camera points UP at the room, not at the arena - it
+        cannot see the floor, the obstacle or the zones. It is used for hazard
+        and fire detection, and the ceiling planks give an independent
+        &plusmn;3&deg; heading witness. It is not a driving view.</div>
+    </div>
+    <div class="card"><h2>Telemetry</h2><table id="tbl"></table></div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h2>Safety</h2>
+      <div class="stack">
+        <button class="stop" id="b_stop">STOP</button>
+        <div class="grid2">
+          <button id="b_arm">ARM</button>
+          <button id="b_disarm">DISARM</button>
+        </div>
+      </div>
+      <div class="note">The stm32 bridge boots DISARMED and ignores every
+        wheel command until armed. These call the <code>/fpms/arm</code> and
+        <code>/fpms/stop</code> services &mdash; the only command path the
+        rosbridge whitelist allows.</div>
+    </div>
+
+    <div class="card">
+      <h2>Mission</h2>
+      <div class="stack">
+        <button id="b_pre">PRE-FLIGHT &middot; am I in the box?</button>
+        <button id="b_plan">PLAN M2</button>
+        <button class="go" id="b_run" disabled>RUN M2</button>
+        <div class="grid2">
+          <button id="b_spray">SPRAY 3s</button>
+          <button id="b_wstop">PUMPS OFF</button>
+        </div>
+        <button id="b_reset">RESET POSE</button>
+      </div>
+      <div class="note">RUN stays locked until pre-flight passes. With SLAM the
+        map origin is wherever the rover booted, so an arena coordinate only
+        means something if that boot pose really was the start box.</div>
+    </div>
+
+
+    <div class="card">
+      <h2>Testing &middot; M1 / M2 / water</h2>
+      <div class="stack">
+        <div class="grid2">
+          <button class="go" id="b_run_m2">RUN M2</button>
+          <button class="go" id="b_run_m1">RUN M1 (ZONE 1)</button>
+        </div>
+        <button class="stop" id="b_run_stop">STOP RUN</button>
+        <div class="grid2">
+          <button id="b_refill">REFILL 3s</button>
+          <button id="b_refill1">REFILL 1s</button>
+        </div>
+        <div class="note" id="run_state">idle</div>
+        <pre id="run_tail" style="max-height:220px;overflow:auto"></pre>
+      </div>
+      <div class="note">RUN drives the rover. It asks twice - here and at the
+        server - because a mis-click moves a real machine. STOP never asks, and
+        also disarms the bridge and stops the pumps.</div>
+    </div>
+
+    <div class="card">
+      <h2>Results &middot; accuracy</h2>
+      <div id="res_summary" class="note">no runs recorded yet</div>
+      <table id="res_tbl"></table>
+      <div class="note">One row per run, failures included. arrived_mm is the
+        distance from the target when it stopped; home_mm is where it finished.</div>
+    </div>
+
+    <div class="card"><h2>Log</h2><pre id="log">starting&hellip;</pre></div>
+  </div>
+</main>
+
+<script>
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var logEl = $("log"), lines = [];
+function log(m){
+  lines.push("["+new Date().toLocaleTimeString()+"] "+m);
+  if (lines.length > 300) lines.shift();
+  logEl.textContent = lines.join("\n");
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function pill(el, text, cls){ el.textContent = text; el.className = "pill"+(cls?" "+cls:""); }
+
+// ------------------------------------------------------------ rosbridge
+var ws=null, wsReady=false, backoff=800, last={}, pending={}, seq=0;
+
+// Every one of these is inside topics_glob. Anything outside it is accepted
+// and then silently never delivered, so asking would be worse than useless.
+var TOPICS = [
+  ["/scan_lidar",                "sensor_msgs/msg/LaserScan",  120],
+  ["/odom_raw",                  "nav_msgs/msg/Odometry",      200],
+  ["/imu",                       "sensor_msgs/msg/Imu",        500],
+  ["/fpms/brain/objects",        "std_msgs/msg/String",        300],
+  ["/fpms/brain/drive",          "std_msgs/msg/String",        300],
+  ["/fpms/mission/state",        "std_msgs/msg/String",        500],
+  ["/fpms/mission/phase",        "std_msgs/msg/String",        500],
+  ["/fpms/mission/armed",        "std_msgs/msg/Bool",          500],
+  ["/fpms/mission/batt_v",       "std_msgs/msg/Float32",      1000],
+  ["/fpms/mission/front_mm",     "std_msgs/msg/Float32",       500],
+  ["/fpms/mission/heading_deg",  "std_msgs/msg/Float32",       500],
+  ["/fpms/mission/x_mm",         "std_msgs/msg/Float32",       500],
+  ["/fpms/mission/y_mm",         "std_msgs/msg/Float32",       500],
+  ["/fpms/mission/lidar_ok",     "std_msgs/msg/Bool",         1000],
+  ["/fpms/mission/link_ok",      "std_msgs/msg/Bool",         1000],
+  ["/fpms/events",               "std_msgs/msg/String",        200],
+  ["/estop",                     "std_msgs/msg/Bool",          500],
+  ["/rosout",                    "rcl_interfaces/msg/Log",     200]
+];
+
+function wsURL(){ return "ws://" + (location.hostname || "127.0.0.1") + ":9090"; }
+
+function connect(){
+  pill($("s_ws"), "rosbridge: connecting", "warn");
+  try { ws = new WebSocket(wsURL()); }
+  catch(e){ log("websocket failed: "+e); return retry(); }
+  ws.onopen = function(){
+    wsReady = true; backoff = 800;
+    pill($("s_ws"), "rosbridge: connected", "ok");
+    log("connected to "+wsURL());
+    TOPICS.forEach(function(t){
+      send({op:"subscribe", topic:t[0], type:t[1], throttle_rate:t[2], queue_length:1});
+    });
+  };
+  ws.onclose = function(){
+    wsReady=false; pill($("s_ws"),"rosbridge: lost","bad"); retry();
+  };
+  ws.onerror = function(){};
+  ws.onmessage = function(ev){
+    var m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (m.op === "publish") onMsg(m.topic, m.msg);
+    else if (m.op === "service_response") onSvc(m);
+    // NB: ROS 2 rosbridge NEVER sends `status` frames - Protocol.log() only
+    // writes to the node logger, it never sends to the socket. A bad
+    // subscribe, an unresolvable type or a malformed msg is TOTAL SILENCE.
+    // So /rosout is subscribed below to surface its errors, and every feed
+    // has a staleness watchdog. Do not wait for an error that cannot come.
+  };
+}
+function retry(){ setTimeout(connect, backoff); backoff = Math.min(backoff*1.7, 8000); }
+function send(o){
+  if (ws && wsReady){ try { ws.send(JSON.stringify(o)); return true; } catch(e){} }
+  return false;
+}
+
+// services are the ONLY command path the whitelist allows
+function callService(name, type, args, label){
+  var id = "c"+(++seq);
+  pending[id] = label || name;
+  if (!send({op:"call_service", service:name, type:type, args:args||{}, id:id})){
+    log("cannot call "+name+": rosbridge not connected");
+    delete pending[id]; return false;
+  }
+  log("-> "+ (label||name));
+  return true;
+}
+function onSvc(m){
+  var label = pending[m.id] || m.service; delete pending[m.id];
+  // values is an object on success but a STRING on failure (call_service.py
+  // puts the exception text there), so it cannot be dereferenced blindly.
+  var v = m.values;
+  var detail = "";
+  if (typeof v === "string") detail = " - " + v;
+  else if (v && v.message) detail = " - " + v.message;
+  var okFlag = (m.result !== false) && !(v && v.success === false);
+  log("<- "+label+": "+(okFlag ? "OK" : "FAILED")+detail);
+}
+
+// ------------------------------------------------------------ incoming
+var scan=null, objects=null, scanCount=0;
+function onMsg(topic, msg){
+  last[topic] = {msg:msg, t:Date.now()};
+  if (topic === "/scan_lidar"){ scan = msg; scanCount++; draw(); }
+  else if (topic === "/fpms/brain/objects"){
+    try { objects = JSON.parse(msg.data); } catch(e){ objects = null; }
+    if (objects && objects.note) $("percept").textContent = "perception: "+objects.note;
+    draw();
+  }
+  else if (topic === "/fpms/mission/batt_v"){
+    var v = Number(msg.data);
+    pill($("s_batt"), "batt: "+v.toFixed(1)+"V", v>12.0?"ok":(v>11.4?"warn":"bad"));
+  }
+  else if (topic === "/fpms/mission/armed"){
+    pill($("s_arm"), "arm: "+(msg.data?"ARMED":"disarmed"), msg.data?"warn":"ok");
+  }
+  else if (topic === "/fpms/mission/state"){
+    pill($("s_state"), "mission: "+msg.data, "");
+  }
+  else if (topic === "/estop"){
+    // its own pill: three writers shared s_state, so a latched ESTOP was
+    // wiped by the next mission-state message.
+    pill($("s_estop"), "estop: "+(msg.data?"ASSERTED":"clear"),
+         msg.data?"bad":"ok");
+  }
+  else if (topic === "/fpms/events"){ log("event: "+msg.data); }
+  else if (topic === "/rosout"){
+    // 30=WARN, 40=ERROR, 50=FATAL. Must be >=30, NOT >=40: rosbridge logs a
+    // topic-whitelist rejection at WARN, and that is the commonest silent
+    // failure here - the exact thing this subscription exists to surface.
+    if (msg.level >= 30) log("ROS "+(msg.name||"?")+": "+msg.msg);
+  }
+  renderTable();
+}
+
+// ------------------------------------------------------------ rendering
+var cv=$("cv"), ctx=cv.getContext("2d");
+function draw(){
+  var W=cv.width, H=cv.height, cx=W/2, cy=H*0.62, MAXR=2.6;
+  var px = Math.min(W,H)*0.42/MAXR;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#16273e"; ctx.lineWidth=1;
+  for (var r=0.5;r<=MAXR;r+=0.5){ ctx.beginPath(); ctx.arc(cx,cy,r*px,0,6.2832); ctx.stroke(); }
+  ctx.fillStyle="#43608a"; ctx.font="10px monospace";
+  for (var q=1;q<=MAXR;q+=1) ctx.fillText(q+"m", cx+4, cy-q*px-3);
+
+  if (scan && scan.ranges){
+    ctx.fillStyle="#dbe7f5";
+    for (var i=0;i<scan.ranges.length;i++){
+      var d = scan.ranges[i];
+      // null is how rosbridge encodes NaN/Inf here, and isFinite(null) is
+      // TRUE in JS because null coerces to 0 - so check it explicitly.
+      if (d === null || !isFinite(d) || d<=0.05 || d>MAXR) continue;
+      // ROS laser frame: x forward, y left, angle ccw from +x.
+      // Screen: up = forward, right = robot's right = -y.
+      var a = scan.angle_min + i*scan.angle_increment;
+      ctx.fillRect(cx - Math.sin(a)*d*px - 1.2, cy - Math.cos(a)*d*px - 1.2, 2.4, 2.4);
+    }
+  }
+  if (objects && objects.objects){
+    objects.objects.forEach(function(o){
+      var sx = cx + (o.x/1000)*px, sy = cy - (o.y/1000)*px;
+      var col = o.kind==="zone" ? "#3ddc84" : o.kind==="obstacle" ? "#ff5470"
+              : o.kind==="wall" ? "#4a6f9c" : "#ffbf3f";
+      var rad = Math.max(5, Math.min(26, (o.width||60)/1000*px/2));
+      ctx.strokeStyle=col; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(sx,sy,rad,0,6.2832); ctx.stroke();
+      if (o.kind==="zone" || o.kind==="obstacle"){
+        ctx.fillStyle=col; ctx.font="10px monospace";
+        ctx.fillText(o.kind+" "+Math.round(o.near)+"mm", sx+rad+3, sy+3);
+      }
+    });
+  }
+  var bw=0.230*px, bl=0.240*px;
+  ctx.strokeStyle="#4aa8ff"; ctx.lineWidth=2;
+  ctx.strokeRect(cx-bw/2, cy-bl*0.55, bw, bl);
+  ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx, cy-bl*0.55-10); ctx.stroke();
+}
+
+function f(topic, digits, unit){
+  var m = last[topic];
+  return m ? (Number(m.msg.data).toFixed(digits||0) + (unit||"")) : "--";
+}
+function age(topic){
+  var m = last[topic];
+  return m ? ((Date.now()-m.t)/1000).toFixed(1)+"s" : "--";
+}
+function renderTable(){
+  var o = last["/odom_raw"] && last["/odom_raw"].msg;
+  var rows = [
+    ["scan", scanCount + (scan ? "  ("+scan.ranges.length+" pts)" : "")],
+    ["odom x,y", o ? (o.pose.pose.position.x.toFixed(3)+", "+
+                      o.pose.pose.position.y.toFixed(3)+" m") : "--"],
+    ["mission x,y", f("/fpms/mission/x_mm",0)+", "+f("/fpms/mission/y_mm",0," mm")],
+    ["heading", f("/fpms/mission/heading_deg",1,"&deg;")],
+    ["front gap", f("/fpms/mission/front_mm",0," mm")],
+    ["phase", last["/fpms/mission/phase"] ? last["/fpms/mission/phase"].msg.data : "--"],
+    ["drive note", last["/fpms/brain/drive"] ? last["/fpms/brain/drive"].msg.data : "--"],
+    ["lidar ok", last["/fpms/mission/lidar_ok"] ?
+        (last["/fpms/mission/lidar_ok"].msg.data?"yes":"NO") : "--"],
+    ["scan age", age("/scan_lidar")],
+    ["odom age", age("/odom_raw")]
+  ];
+  $("tbl").innerHTML = rows.map(function(r){
+    return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>"; }).join("");
+  if (scan) pill($("s_scan"), "scan: "+scan.ranges.length+" pts", "ok");
+}
+
+// ------------------------------------------------------------ controls
+$("b_arm").onclick    = function(){ callService("/fpms/arm","std_srvs/srv/SetBool",{data:true},"ARM"); };
+$("b_disarm").onclick = function(){ callService("/fpms/arm","std_srvs/srv/SetBool",{data:false},"DISARM"); };
+$("b_stop").onclick   = function(){
+  // /estop is a whitelisted TOPIC and is asserted FIRST. The project's own
+  // rule: "STOP is a TOPIC SUBSCRIPTION, never a service - a panic button
+  // that can be 'busy' is not a panic button." The service route is five
+  // processes deep (rosbridge -> foxglove_cmd -> MQTT -> cored -> bridge);
+  // the topic is one hop. The service calls follow as belt and braces.
+  publish("/estop", "std_msgs/msg/Bool", {data:true});
+  log("ESTOP asserted on /estop (topic, one hop)");
+  callService("/fpms/stop","std_srvs/srv/Trigger",{},"STOP");
+  callService("/fpms/arm","std_srvs/srv/SetBool",{data:false},"DISARM");
+  fetch("/api/water/stop",{method:"POST"}).catch(function(){});
+};
+$("b_plan").onclick   = function(){ callService("/fpms/plan_m2","std_srvs/srv/Trigger",{},"PLAN M2"); };
+$("b_reset").onclick  = function(){ callService("/fpms/reset_pose","std_srvs/srv/Trigger",{},"RESET POSE"); };
+$("b_run").onclick    = function(){
+  if (!preflightOK){ log("refusing RUN: pre-flight has not passed"); return; }
+  callService("/fpms/run_m2","std_srvs/srv/Trigger",{},"RUN M2");
+};
+
+var preflightOK = false;
+$("b_pre").onclick = function(){
+  var b = $("b_pre"); b.disabled = true; b.textContent = "PRE-FLIGHT · checking…";
+  log("pre-flight: reading the scan (drives nothing)…");
+  fetch("/api/preflight",{method:"POST"}).then(function(r){return r.json();})
+    .then(function(j){
+      log(j.text || "(no output)");
+      preflightOK = !!j.ok;
+      $("b_run").disabled = !preflightOK;
+      log(preflightOK ? "pre-flight PASSED - RUN unlocked"
+                      : "pre-flight FAILED - RUN stays locked");
+    })
+    .catch(function(e){ log("pre-flight failed: "+e); })
+    .then(function(){ b.disabled=false; b.textContent="PRE-FLIGHT · am I in the box?"; });
+};
+
+$("b_spray").onclick = function(){
+  fetch("/api/spray?ms=3000",{method:"POST"}).then(function(r){return r.json();})
+    .then(function(j){ log("spray: "+JSON.stringify(j)); })
+    .catch(function(e){ log("spray failed: "+e); });
+};
+$("b_wstop").onclick = function(){
+  fetch("/api/water/stop",{method:"POST"}).then(function(r){return r.json();})
+    .then(function(j){ log("pumps off: "+JSON.stringify(j)); })
+    .catch(function(e){ log("pumps off failed: "+e); });
+};
+
+function pollWater(){
+  fetch("/api/water").then(function(r){return r.json();}).then(function(j){
+    if (j && typeof j.pct === "number")
+      pill($("s_water"), "water: "+j.pct+"%"+(j.fault?" FAULT":""),
+           j.fault?"bad":(j.pct>15?"ok":"warn"));
+    else pill($("s_water"),"water: --","warn");
+  }).catch(function(){ pill($("s_water"),"water: --","warn"); });
+}
+
+// a topic that stops arriving must LOOK stopped, not freeze on its last value
+setInterval(function(){
+  var sc = last["/scan_lidar"];
+  if (!sc || Date.now()-sc.t > 3000) pill($("s_scan"), "scan: STALE", "bad");
+  var od = last["/odom_raw"];
+  if (wsReady && (!od || Date.now()-od.t > 4000))
+    pill($("s_state"), "mission: ODOM STALE", "bad");
+  renderTable();
+}, 1000);
+setInterval(pollWater, 4000);
+
+log("dashboard loaded; rosbridge "+wsURL());
+log("commands go via /fpms/* services - topic publishing is whitelisted off");
+connect(); pollWater(); draw();
+
+/* ---- TESTING panel ------------------------------------------------------
+   Everything here goes through the dashboard server's own endpoints rather
+   than rosbridge, because launching a mission is a process to start, not a
+   topic to publish. */
+function startRun(target){
+  if (!confirm("Drive the rover to "+target+"?\n\nMake sure the arena is "
+               +"clear and the rover is in the start box.")) return;
+  log("RUN "+target+" requested");
+  fetch("/api/run?target="+target+"&confirm=yes",{method:"POST"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if (j.ok) log("RUN "+target+" started, logging to "+(j.log||"?"));
+      else log("RUN refused: "+(j.err||JSON.stringify(j)));
+      pollRun();
+    })
+    .catch(function(e){ log("RUN failed: "+e); });
+}
+$("b_run_m2").onclick = function(){ startRun("M2"); };
+$("b_run_m1").onclick = function(){ startRun("M1"); };
+
+$("b_run_stop").onclick = function(){
+  log("STOP RUN");
+  fetch("/api/run/stop",{method:"POST"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ log("stopped: "+JSON.stringify(j)); pollRun(); })
+    .catch(function(e){ log("stop failed: "+e); });
+};
+
+function refill(ms){
+  log("REFILL "+ms+"ms");
+  fetch("/api/refill?ms="+ms,{method:"POST"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ log("refill: "+JSON.stringify(j)); })
+    .catch(function(e){ log("refill failed: "+e); });
+}
+$("b_refill").onclick  = function(){ refill(3000); };
+$("b_refill1").onclick = function(){ refill(1000); };
+
+function pollRun(){
+  fetch("/api/run/status").then(function(r){ return r.json(); })
+    .then(function(j){
+      var running = !!j.running;
+      $("b_run_m1").disabled = running;
+      $("b_run_m2").disabled = running;
+      $("run_state").textContent = running
+        ? ("RUNNING "+(j.target||"")+"  "+j.elapsed+"s  ("+(j.log||"")+")")
+        : ("idle"+(j.log ? "  last: "+j.log : ""));
+      $("run_tail").textContent = j.tail || "";
+      if (running) $("run_tail").scrollTop = $("run_tail").scrollHeight;
+      if (!running) loadResults();
+    })
+    .catch(function(){});
+}
+
+function loadResults(){
+  fetch("/api/results").then(function(r){ return r.json(); })
+    .then(function(j){
+      if (!j.ok) return;
+      var s = j.summary || {}, keys = Object.keys(s).sort(), parts = [];
+      for (var i=0;i<keys.length;i++){
+        var d = s[keys[i]];
+        parts.push(keys[i]+": n="+d.n+"  best "+d.best+"mm  mean "+d.mean
+                   +"mm  worst "+d.worst+"mm  ok "+d.ok+"/"+d.n);
+      }
+      $("res_summary").textContent = parts.length ? parts.join("   |   ")
+                                                  : "no runs recorded yet";
+      var rows = (j.rows||[]).slice(0,15), h = "";
+      if (rows.length){
+        h = "<tr><th>when</th><th>target</th><th>arrived</th><th>home</th>"
+          + "<th>hdg</th><th>spray</th><th>ok</th></tr>";
+        for (var k=0;k<rows.length;k++){
+          var r = rows[k];
+          h += "<tr><td>"+(r.when||"")+"</td><td>"+(r.target||"")+"</td><td>"
+            +  (r.arrived_mm||"")+"</td><td>"+(r.home_mm||"")+"</td><td>"
+            +  (r.final_heading||"")+"</td><td>"+(r.sprayed==="1"?"yes":"no")
+            +  "</td><td>"+(r.ok==="1"?"OK":"FAIL")+"</td></tr>";
+        }
+      }
+      $("res_tbl").innerHTML = h;
+    })
+    .catch(function(){});
+}
+
+// ------------------------------------------------------------ camera
+// Self-pacing: ask for the next frame only when the last one has arrived. A
+// fixed-rate timer would queue requests during a link stall and deliver them
+// as a burst afterwards, and this link stalls often.
+var camLive = true, camImg = null, camBusy = false;
+
+function camNext(){
+  if (!camLive || camBusy || !camImg) return;
+  camBusy = true;
+  camImg.src = "/api/camera/frame.jpg?t=" + Date.now();
+}
+
+function camState(){
+  fetch("/api/camera").then(function(r){ return r.json(); }).then(function(j){
+    var m = j.meta || {}, bits = [];
+    bits.push(j.connected ? "connected" : "NOT CONNECTED");
+    if (j.age_s !== null && j.age_s !== undefined)
+      bits.push("frame " + j.age_s + "s old");
+    bits.push(j.frames + " frames");
+    if (m.width) bits.push(m.width + "x" + m.height);
+    var dets = m.detections || [];
+    if (dets.length) {
+      bits.push(dets.length + " detection(s): " + dets.map(function(d){
+        return d.label + "(" + (d.conf !== undefined
+                                ? d.conf.toFixed(2) : "?") + ")"; }).join(", "));
+    } else {
+      bits.push("no detections");
+    }
+    if (m.fire_like)
+      bits.push("FIRE-LIKE " + Math.round((m.fire_ratio || 0) * 100) + "%");
+    if ((m.wildlife || []).length) bits.push("wildlife: " + m.wildlife.join(", "));
+    if (j.err) bits.push("err: " + j.err);
+    var el = $("cam_state");
+    el.textContent = "camera: " + bits.join("  |  ");
+    // Stale means STOPPED, not slow - the source is ~6 FPS, so seconds of age
+    // is a dead stream and should look wrong rather than merely old.
+    el.style.color = j.stale ? "var(--bad)" : "";
+  }).catch(function(){
+    $("cam_state").textContent = "camera: dashboard unreachable";
+  });
+}
+
+camImg = $("cam");
+camImg.onload  = function(){ camBusy = false;
+                             if (camLive) setTimeout(camNext, 120); };
+camImg.onerror = function(){ camBusy = false;
+                             if (camLive) setTimeout(camNext, 800); };
+$("b_cam_live").onclick = function(){
+  camLive = !camLive;
+  this.textContent = camLive ? "PAUSE" : "RESUME";
+  log("camera " + (camLive ? "live" : "paused"));
+  if (camLive) camNext();
+};
+$("b_cam_snap").onclick = function(){
+  window.open("/api/camera/frame.jpg?t=" + Date.now(), "_blank");
+};
+
+setInterval(pollRun, 1000);
+setInterval(camState, 1000);
+pollRun(); loadResults(); camState(); camNext();
+
+</script>
+</body>
+</html>

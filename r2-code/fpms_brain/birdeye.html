@@ -1,0 +1,202 @@
+<!doctype html><meta charset="utf-8"><title>FPMS ROVER 2 - ARENA BIRDEYE</title>
+<style>
+:root{--bg:#040911;--panel:#071629;--line:#28506f;--ink:#e8f7ff;--dim:#98d4ff;
+      --ok:#3af07a;--warn:#ffbf00;--bad:#ff4b70;--acc:#00b7ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;
+     font:13px/1.45 Consolas,ui-monospace,monospace}
+.top{height:52px;background:var(--panel);border-bottom:2px solid var(--bad);
+     padding:8px 14px;display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;color:var(--bad);letter-spacing:4px;font-size:19px}
+.sub{font-size:12px;color:var(--dim)}
+.main{height:calc(100vh - 52px);display:grid;grid-template-columns:1fr 320px;
+      gap:8px;padding:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+       padding:10px;min-height:0}
+.h{color:var(--acc);letter-spacing:3px;font-weight:900;font-size:12px;
+   border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:8px}
+#mapbox{height:calc(100% - 26px);position:relative;background:#020711;
+        border:1px solid #173450;border-radius:10px}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.card{background:#020711;border:1px solid #1d4163;border-radius:9px;
+      padding:8px;margin-bottom:7px}
+.k{color:var(--dim);font-size:11px;letter-spacing:1px}
+.v{font-size:16px;font-weight:900;color:var(--acc)}
+.bad{color:var(--bad)}
+.leg{font-size:11px;color:var(--dim);line-height:1.7}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;
+    margin-right:6px;vertical-align:middle}
+#overlay{position:absolute;left:10px;top:10px;z-index:10;width:230px;
+         background:rgba(2,7,17,.88);border:1px solid #1d4163;border-radius:10px;
+         padding:9px;font-size:12px;color:var(--dim)}
+#overlay .title{color:var(--acc);letter-spacing:2px;font-weight:900;
+                margin-bottom:5px}
+#overlay b{color:var(--ink)}
+</style>
+<div class="top">
+  <h1>FPMS &middot; ROVER 2 &middot; ARENA</h1>
+  <div class="sub" id="hdr">connecting&hellip;</div>
+</div>
+<div class="main">
+  <div class="panel"><div class="h">BIRDEYE &middot; ARENA FRAME (mm)</div>
+    <div id="mapbox">
+      <div id="overlay"><div class="title">ROVER POSITION</div>
+        <div id="posline">waiting&hellip;</div></div>
+      <canvas id="grid"></canvas><canvas id="dyn"></canvas>
+    </div>
+  </div>
+  <div class="panel"><div class="h">STATE</div>
+    <div class="card"><div class="k">ROVER</div><div class="v" id="v_pose">--</div></div>
+    <div class="card"><div class="k">LAKE WAYPOINT</div><div class="v" id="v_lake">--</div>
+      <div class="k" id="v_lake2"></div></div>
+    <div class="card"><div class="k">OBSTACLE</div><div class="v" id="v_obs">--</div>
+      <div class="k" id="v_obs2"></div></div>
+    <div class="card"><div class="k">SCAN</div><div class="v" id="v_scan">--</div>
+      <div class="k" id="v_scan2"></div></div>
+    <div class="h" style="margin-top:12px">LEGEND</div>
+    <div class="leg">
+      <div><span class="sw" style="background:#3af07a"></span>HOME</div>
+      <div><span class="sw" style="background:#ff4b70"></span>ZONE 1 / M1</div>
+      <div><span class="sw" style="background:#ffbf00"></span>M2 zone + dock pose</div>
+      <div><span class="sw" style="background:#00e5ff"></span>LAKE + 170mm standoff</div>
+      <div><span class="sw" style="background:#ff8a3d"></span>obstacle</div>
+      <div><span class="sw" style="background:#f0d2ff"></span>LiDAR inside arena</div>
+      <div><span class="sw" style="background:#3b5570"></span>LiDAR outside (room)</div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+var $=function(i){return document.getElementById(i)};
+var XMIN=-250,XMAX=1250,YMIN=-250,YMAX=1450;
+var grid=$("grid"),dyn=$("dyn"),box=$("mapbox");
+var g=grid.getContext("2d"),d=dyn.getContext("2d");
+var scale=1,ox=0,oy=0,S=null;
+var DEG=String.fromCharCode(176);
+
+function mmToPix(x,y){return [ox+x*scale, oy-y*scale];}
+function body(px,py,hd,fwd,right){
+  var c=Math.cos(hd*Math.PI/180), s=Math.sin(hd*Math.PI/180);
+  return [px+fwd*c+right*s, py+fwd*s-right*c];
+}
+function resize(){
+  var r=box.getBoundingClientRect();
+  grid.width=dyn.width=Math.floor(r.width);
+  grid.height=dyn.height=Math.floor(r.height);
+  scale=Math.min(grid.width/(XMAX-XMIN),grid.height/(YMAX-YMIN))*0.95;
+  ox=grid.width/2-(XMIN+XMAX)/2*scale;
+  oy=grid.height/2+(YMIN+YMAX)/2*scale;
+  drawGrid(); draw();
+}
+function drawGrid(){
+  g.clearRect(0,0,grid.width,grid.height);
+  var a=mmToPix(XMIN,YMAX), b=mmToPix(XMAX,YMIN);
+  var x0=a[0],yt=a[1],x1=b[0],yb=b[1],x,y,p,q;
+  for(x=XMIN;x<=XMAX;x+=100){
+    p=mmToPix(x,0);
+    g.strokeStyle=(x%500)?"rgba(80,190,255,.10)":"rgba(80,190,255,.24)";
+    g.beginPath();g.moveTo(p[0],yt);g.lineTo(p[0],yb);g.stroke();
+  }
+  for(y=YMIN;y<=YMAX;y+=100){
+    q=mmToPix(0,y);
+    g.strokeStyle=(y%500)?"rgba(80,190,255,.10)":"rgba(80,190,255,.24)";
+    g.beginPath();g.moveTo(x0,q[1]);g.lineTo(x1,q[1]);g.stroke();
+  }
+  var c0=mmToPix(0,1200), c1=mmToPix(1000,0);
+  g.fillStyle="rgba(0,255,136,.05)";
+  g.fillRect(c0[0],c0[1],c1[0]-c0[0],c1[1]-c0[1]);
+  g.setLineDash([9,6]); g.strokeStyle="#00ff88"; g.lineWidth=2;
+  g.strokeRect(c0[0],c0[1],c1[0]-c0[0],c1[1]-c0[1]);
+  g.setLineDash([]);
+  g.fillStyle="#00ff88";g.font="bold 11px Consolas";g.textAlign="center";
+  g.fillText("ARENA 1000 x 1200mm - keepout mask, not a wall the LiDAR sees",
+             (c0[0]+c1[0])/2, c1[1]+16);
+  g.textAlign="left";
+}
+function dot(x,y,col,r){var p=mmToPix(x,y);d.fillStyle=col;d.beginPath();
+  d.arc(p[0],p[1],r,0,Math.PI*2);d.fill();}
+function ring(x,y,mm,col,w){var p=mmToPix(x,y);d.strokeStyle=col;
+  d.lineWidth=w||2;d.beginPath();d.arc(p[0],p[1],mm*scale,0,Math.PI*2);d.stroke();}
+function label(x,y,t,col,dy){var p=mmToPix(x,y);d.fillStyle=col;
+  d.font="bold 11px Consolas";d.textAlign="center";
+  d.fillText(t,p[0],p[1]+(dy||-16));d.textAlign="left";}
+function wp(T,k,col,name){ if(!T[k]){return;}
+  ring(T[k][0],T[k][1],55,col,2); label(T[k][0],T[k][1],name,col); }
+
+function draw(){
+  d.clearRect(0,0,dyn.width,dyn.height);
+  if(!S){return;}
+  var T=S.targets||{},sc=S.scan||[],i,p,x,y,inside;
+  for(i=0;i<sc.length;i++){
+    x=sc[i][0]; y=sc[i][1];
+    inside=(x>=0&&x<=1000&&y>=0&&y<=1200);
+    p=mmToPix(x,y);
+    d.fillStyle=inside?"#f0d2ff":"rgba(59,85,112,.75)";
+    d.fillRect(p[0]-1.5,p[1]-1.5,3,3);
+  }
+  wp(T,"HOME","#3af07a","HOME");
+  wp(T,"M1","#ff4b70","ZONE 1");
+  wp(T,"M2_zone","#ffbf00","M2");
+  if(T.M2_dock){ dot(T.M2_dock[0],T.M2_dock[1],"#ffbf00",4);
+    label(T.M2_dock[0],T.M2_dock[1],"dock","#ffbf00",16); }
+  if(S.obstacle){ var o=S.obstacle;
+    ring(o.x,o.y,120,"#ff8a3d",2); dot(o.x,o.y,"#ff8a3d",5);
+    label(o.x,o.y,"OBSTACLE "+o.range_mm+"mm","#ff8a3d",-26); }
+  if(S.lake){ var L=S.lake;
+    dot(L.x,L.y,"#00e5ff",6);
+    d.setLineDash([5,4]); ring(L.x,L.y,170,"#00e5ff",1.5); d.setLineDash([]);
+    label(L.x,L.y,"LAKE "+L.range_mm+"mm","#00e5ff",-24); }
+  if(S.pose){
+    var P=S.pose, W=115, F=160, B=-80, j, q2, c=[
+      body(P.x,P.y,P.heading_deg,F,-W),body(P.x,P.y,P.heading_deg,F,W),
+      body(P.x,P.y,P.heading_deg,B,W),body(P.x,P.y,P.heading_deg,B,-W)];
+    d.beginPath();
+    for(j=0;j<4;j++){ q2=mmToPix(c[j][0],c[j][1]);
+      if(j===0){d.moveTo(q2[0],q2[1]);}else{d.lineTo(q2[0],q2[1]);} }
+    d.closePath();
+    d.fillStyle="rgba(0,183,255,.28)";d.strokeStyle="#00b7ff";d.lineWidth=2;
+    d.fill();d.stroke();
+    var nose=body(P.x,P.y,P.heading_deg,F+90,0);
+    var a1=mmToPix(P.x,P.y), b1=mmToPix(nose[0],nose[1]);
+    d.beginPath();d.moveTo(a1[0],a1[1]);d.lineTo(b1[0],b1[1]);
+    d.strokeStyle="#ff4b70";d.lineWidth=3;d.stroke();
+  }
+}
+function poll(){
+  fetch("/api/arena?t="+Date.now()).then(function(r){return r.json();})
+  .then(function(j){
+    S=j;
+    var P=j.pose,i,sc=j.scan||[],ins=0;
+    $("posline").innerHTML = P
+      ? "<b>X</b> "+Math.round(P.x)+"mm &nbsp; <b>Y</b> "+Math.round(P.y)
+        +"mm<br><b>HDG</b> "+P.heading_deg.toFixed(1)+"&deg;"
+      : "no pose";
+    $("v_pose").textContent = P ? (Math.round(P.x)+", "+Math.round(P.y)
+        +"  @ "+P.heading_deg.toFixed(1)+DEG) : "no TF";
+    if(j.lake){
+      $("v_lake").textContent=Math.round(j.lake.x)+", "+Math.round(j.lake.y);
+      $("v_lake2").textContent=j.lake.range_mm+"mm at "+j.lake.bearing_deg+DEG
+        +", "+j.lake.width_mm+"mm wide, "+j.lake.returns+" returns - drive "
+        +j.lake.stop_mm+"mm";
+    } else { $("v_lake").textContent="not seen";$("v_lake2").textContent=""; }
+    if(j.obstacle){
+      $("v_obs").textContent=Math.round(j.obstacle.x)+", "
+        +Math.round(j.obstacle.y);
+      $("v_obs2").textContent=j.obstacle.range_mm+"mm at "
+        +j.obstacle.bearing_deg+DEG;
+    } else { $("v_obs").textContent="not seen";$("v_obs2").textContent=""; }
+    for(i=0;i<sc.length;i++){
+      if(sc[i][0]>=0&&sc[i][0]<=1000&&sc[i][1]>=0&&sc[i][1]<=1200){ins++;}
+    }
+    $("v_scan").textContent=sc.length+" pts";
+    $("v_scan2").textContent=ins+" inside the arena, "+(sc.length-ins)
+      +" out in the room";
+    $("hdr").textContent="age "+(j.age_s===null?"--":j.age_s+"s")
+      +(j.err?("  |  "+j.err):"  |  live");
+    draw();
+  }).catch(function(e){ $("hdr").textContent="dashboard unreachable"; });
+  setTimeout(poll,400);
+}
+window.addEventListener("resize",resize);
+resize(); poll();
+</script>

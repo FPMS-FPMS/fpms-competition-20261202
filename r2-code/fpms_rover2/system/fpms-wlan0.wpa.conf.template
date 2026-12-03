@@ -1,0 +1,22 @@
+# FPMS 2026-12-01 operator: "first priority this laptop, 2nd anything else (other FPMS_Net)"
+# Loaded by netplan-wpa-wlan0.service via drop-in fpms-priority.conf (netplan cannot list one SSID twice).
+ctrl_interface=/run/wpa_supplicant
+wowlan_triggers=disconnect
+
+# 1st: fpms-pi (ground-station Orange Pi) FPMS_Net, ap0 MAC
+network={
+  ssid="FPMS_Net"
+  bssid=42:d9:5a:62:fe:82
+  key_mgmt=WPA-PSK
+  psk=<FPMS_Net passphrase - not stored in git>
+  priority=10
+}
+
+# 2nd: any other FPMS_Net. While on it, scan every 60 s and jump back to fpms-pi as soon as it is seen.
+network={
+  ssid="FPMS_Net"
+  key_mgmt=WPA-PSK
+  psk=<FPMS_Net passphrase - not stored in git>
+  priority=1
+  bgscan="simple:30:-60:60"
+}

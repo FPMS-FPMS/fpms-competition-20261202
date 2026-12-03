@@ -1,0 +1,15 @@
+#!/bin/bash
+# The LIVE-PLANNER build. FPMSM2PERFECT. Live view on :8099
+#   run-live          pre-flight only
+#   run-live --plan   + solve and show the route live
+#   run-live --go     drive it, re-planning on the move
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+cd "$HOME/FPMSM2PERFECT" || exit 1
+case "$1" in
+  --go)   exec python3 -u run_mission.py --run --back-to-obstacle --target "${2:-M2}" ;;
+  --plan) exec python3 -u run_mission.py --plan --target "${2:-M2}" ;;
+  --test) exec python3 test/test_stack.py ;;
+  *)      exec python3 -u run_mission.py "$@" ;;
+esac

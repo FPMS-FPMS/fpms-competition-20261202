@@ -1,0 +1,5 @@
+#!/bin/bash
+# 2026-11-26 operator: a SHORT keep-prime pulse every 2 min (not a full spray) - keeps the pump/line wet so it never
+# air-locks, using minimal water. Skips while a mission is driving (the mission owns the pump then).
+if /usr/local/bin/fpms-mission-busy | grep -q BUSY; then exit 0; fi   # 2026-12-01: warm-aware (a waiting warm M2 matches pgrep forever)
+curl -s -m6 -X POST "http://127.0.0.1:8087/spray?ms=${FPMS_PRIME_MS:-100}" >/dev/null

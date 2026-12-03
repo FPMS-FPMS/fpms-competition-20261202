@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""rover1 / rover2 - short commands for each rover (roadmap step 7, operator 2026-12-02: "ADD SIMPLE COMMANDS, SPECIFIC
+TO EACH ROVER"). Missions, STOP, tank and sensor switches go THROUGH CORTEX (the same as its buttons: same logs, water
+count, cooldowns). Checks and fixes go to the rover over ssh. No command here needs a | or a backslash.
+Type `rover1` or `rover2` alone for the list."""
+import glob, json, os, re, subprocess, sys, time, urllib.request
+
+CORTEX = os.environ.get("FPMS_CORTEX", "http://127.0.0.1:8770")
+WHO = "rover1" if os.path.basename(sys.argv[0]).endswith("1") else "rover2"
+R2_HOST_DEFAULT = "192.168.50.105"
+R1_HOST_DEFAULT = "192.168.50.99"
+R2_LOGS = os.environ.get("FPMS_R2_LOGS") or os.path.expanduser("~/.local/state/fpms-missions")
+R1_LOGS = os.environ.get("FPMS_R1_LOGS") or os.path.expanduser("~/Rover1-Build-20261019/trials/legs")
+R1_DLOG = os.environ.get("FPMS_R1_DLOG") or os.path.expanduser("~/Rover1-Build-20261019/dispatch.log")
+R2_ROS = ("source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=20 "
+          "FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml; ")
+R1_ROS = ("source /opt/ros/humble/setup.bash; source ~/ros2_ws/install/setup.bash 2>/dev/null; export ROS_DOMAIN_ID=21 "
+          "RMW_IMPLEMENTATION=rmw_fastrtps_cpp FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml; ")
+# Cortex's STOP list (panel_mission.py MISSION_PROCS) - the [x] brackets stop pkill matching its own ssh shell
+R2_PROCS = ("[r]un_mission\\.py|[m]1_run\\.py|[m]1_simple\\.py|[m]2_run\\.py|[m]2_smart\\.py"
+            "|[w]ater_refill\\.py|[s]quare_up\\.py|[w]hats_close\\.py|[r]eady\\.py")
+
+HELP = {
+"rover2": """ROVER 2 - type one of these:
+  rover2 status         is it on, what is it doing, water count, sensors, last result
+  rover2 m1             start M1 (the zone 1 pot)        = Cortex M1 button
+  rover2 m2             start M2 (the zone 2 tree)       = Cortex M2 button
+  rover2 m2mode         which M2 the button runs: proven (default) or simple (rover2 m2mode simple / proven)
+  rover2 firewall       M1 with two sprays               = Cortex FIREWALL
+  rover2 refill         water refill                     = Cortex REFILL
+  rover2 stop           STOP everything                  = Cortex STOP
+  rover2 tankfull       I filled the tank by hand (count goes to 0)
+  rover2 sensors on     zone alerts start missions  (rover2 sensors off = they don't)
+  rover2 log            the last mission, start to end
+  rover2 check          health check - LiDAR, IMU, wheels, pose, water board (nothing moves)
+  rover2 fix            what to do when something fails
+  rover2 off            shut down safely, then you flip the switch
+  rover2 ssh            open a shell on Rover 2        rover2 ip   its address""",
+"rover1": """ROVER 1 - type one of these:
+  rover1 status         is it on, AUTO, what is it doing, water count, last result
+  rover1 m3             start M3 (the red maple)         = Cortex M3 FULL
+  rover1 m1             start M1                         = Cortex M1 FULL
+  rover1 refill         water refill                     = Cortex REFILL
+  rover1 stop           STOP (turns AUTO off too)        = Cortex STOP
+  rover1 auto on        allow missions + sensor alerts  (rover1 auto off = nothing moves)
+  rover1 tankfull       I filled the tank by hand (count goes to 0)
+  rover1 home           Reset Pose - it is standing on HOME
+  rover1 log            the last mission, start to end
+  rover1 check          its boot check + ROS stack (nothing moves)
+  rover1 fix            what to do when something fails
+  rover1 off            make it safe, then you flip the switch
+  rover1 ssh            open a shell on Rover 1        rover1 ip   its address""",
+}
+
+FIX = {
+"rover2": """ROVER 2 - WHEN SOMETHING FAILS (first the command; 'hands' = needs a person)
+  Mission won't start, "still running"     rover2 stop   then wait 10 s and try again
+  Wheels stop mid-turn / won't move        rover2 fix stop       (a latched STOP)
+  No odometry / IMU, motors dead           rover2 fix motors
+  No LiDAR, "0 LiDAR returns"              rover2 fix lidar      then rover2 check:
+                                             under 60 usable beams = scanner HARDWARE - hands: swap the scanner
+  Pump silent, water board not talking     rover2 fix water
+    ...still silent after a spray          rover2 fix reflash    (pump spike corrupted its firmware)
+    ...board not on USB                    hands: reseat the water board's USB cable
+  Spray "OK" but no water comes out        hands: reseat the GPIO4 -> spray MOSFET SIG jumper
+  Wrong place on the map / pose lost       rover2 fix pose       (places itself in the saved map, ~20 s)
+                                             missions still run without a pose
+  Cortex shows no live view                rover2 fix link
+  Not answering at all                     rover2 ip   ; then hands: power-cycle it
+  Tank count wrong                         fill it, then rover2 tankfull
+  Everything at once                       rover2 fix all
+  It fixes most of these itself at boot: rover2 check shows what it found and fixed.""",
+"rover1": """ROVER 1 - WHEN SOMETHING FAILS (first the command; 'hands' = needs a person)
+  Still moving after STOP                  rover1 estop   (the board LATCHES the last motor command -
+                                             killing programs does NOT stop it)
+  Mission refused, "AUTO MODE is OFF"      rover1 auto on
+  Not ready after boot                     rover1 check   (its boot check restarts ROS itself, 3 tries)
+    ...still not ready                     rover1 fix ros
+  M3 can't see the maple, colour dead      rover1 fix colour   (toggles the colour stream -
+                                             NEVER restart the camera service: it froze the board)
+  Lost on the map                          put it on HOME, then rover1 home
+  Arm shoots up at boot                    hands: that is the servo board (known)
+  Pump silent                              hands: check the pump wires (rusted 11-23)
+  Vanished from the network                rover1 ip ; it may be on the house Wi-Fi - hands: power-cycle it
+  Turn it off                              rover1 off, then flip the switch (NEVER shutdown - it hangs ON)""",
+}
+
+
+# ------------------------------------------------------------------ helpers
+def say(*a):
+    print(*a, flush=True)
+
+
+def cortex_state():
+    try:
+        return json.load(urllib.request.urlopen(CORTEX + "/api/state", timeout=6))["panels"]
+    except Exception:
+        return None
+
+
+def cortex(panel, action, params=None, timeout=200):
+    body = json.dumps({"panel": panel, "action": action, "params": params or {}}).encode()
+    req = urllib.request.Request(CORTEX + "/api/action", data=body, headers={"Content-Type": "application/json"})
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=timeout))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.load(e)
+        except Exception:
+            return {"ok": False, "error": "Cortex said HTTP %d" % e.code}
+    except Exception as e:
+        return {"ok": False, "error": "Cortex is not answering (%s) - start it: cortex" % e, "no_cortex": True}
+
+
+def why(r):
+    return r.get("error") or r.get("why") or r.get("detail") or json.dumps(r)[:200]
+
+
+def host():
+    P = cortex_state() or {}
+    if WHO == "rover2":
+        return (P.get("mission") or {}).get("host") or R2_HOST_DEFAULT
+    m = re.search(r"//([0-9.]+):", (P.get("map") or {}).get("rosbridge") or "")
+    return m.group(1) if m else R1_HOST_DEFAULT
+
+
+def pings(h):
+    return subprocess.run(["ping", "-c", "1", "-W", "1", h], capture_output=True).returncode == 0
+
+
+def ssh(h, cmd, timeout=60, tty=False):
+    argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"] + (["-t"] if tty else []) + ["ubuntu@" + h, cmd]
+    try:
+        r = subprocess.run(argv, capture_output=not tty, text=True, timeout=timeout)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip() if not tty else ""
+    except subprocess.TimeoutExpired:
+        return 124, "timed out after %d s" % timeout
+
+
+def r2_busy(h):
+    """FREE/BUSY from the rover itself (run on its own: a pattern in the command text would match our own shell)."""
+    rc, out = ssh(h, "/usr/local/bin/fpms-mission-busy", timeout=15)
+    return None if rc != 0 and "BUSY" not in out and "FREE" not in out else ("BUSY" in out)
+
+
+def newest(paths):
+    paths = [p for p in paths if os.path.isfile(p)]
+    return max(paths, key=os.path.getmtime) if paths else None
+
+
+def follow(pattern, since, end_re, label):
+    """Wait for a new log matching pattern (newer than since) and print it until end_re. Ctrl-C stops watching only."""
+    try:
+        f = None
+        t0 = time.time()
+        while f is None and time.time() - t0 < 30:
+            n = newest(glob.glob(pattern))
+            if n and os.path.getmtime(n) >= since - 1:
+                f = n
+            else:
+                time.sleep(0.5)
+        if f is None:
+            say("(no log yet - Cortex shows it live; or: %s log)" % WHO)
+            return
+        say("--- %s live (Ctrl-C stops WATCHING; the rover carries on - STOP is: %s stop)" % (label, WHO))
+        with open(f, errors="replace") as fh:
+            quiet = time.time()
+            while True:
+                line = fh.readline()
+                if line:
+                    say(line.rstrip())
+                    quiet = time.time()
+                    if re.search(end_re, line):
+                        return
+                else:
+                    if time.time() - quiet > 600:
+                        return
+                    time.sleep(0.3)
+    except KeyboardInterrupt:
+        say("\n(stopped watching - the rover is still going. STOP is: %s stop)" % WHO)
+
+
+# ------------------------------------------------------------------ rover 2
+def r2(cmd, arg):
+    if cmd == "status":
+        P = cortex_state()
+        h = host()
+        say("Rover 2 at %s: %s" % (h, "ON (answers)" if pings(h) else "NOT answering (off, or off the network)"))
+        if P is None:
+            say("Cortex: not running (start it: cortex)")
+            return 0
+        M = P.get("mission") or {}
+        run = M.get("mission") or {}
+        say("doing : " + ("%s - %.0f s so far" % (run.get("label") or run.get("mode"), run.get("elapsed") or 0)
+                          if run.get("running") else "nothing (no mission running)"))
+        a = M.get("auto_refill") or {}
+        if isinstance(a.get("sprays"), int):
+            per = a.get("sprays_per_tank") or 3
+            say("water : %d of %d sprays used%s" % (a["sprays"], per, " - tank EMPTY, fill it then rover2 tankfull"
+                                                    if a["sprays"] >= per else ""))
+        sd = M.get("sensor_dispatch") or {}
+        say("sensors: %s" % ((sd.get("status") or ("ON" if sd.get("enabled") else "OFF"))[:150]))
+        f = newest(glob.glob(os.path.join(R2_LOGS, "*.log")))
+        if f:
+            lines = [l.rstrip() for l in open(f, errors="replace")]
+            done = [l for l in lines if re.search(r" DONE:|STOPPED|REFUS|NOT SPRAYING", l)]
+            end = [l for l in lines if re.search(r"=== (finished|exit|TIMED OUT|STOPPED)", l)]
+            b = os.path.basename(f)
+            when = "%s-%s %s:%s" % (b[4:6], b[6:8], b[9:11], b[11:13])
+            res = (done[-1] if done else end[-1] if end else "(no result line)")
+            res = re.sub(r"^[0-9:]+ ([0-9:]+ +[0-9.]+s +)?", "", res)
+            say("last  : %s %s%s" % (when, res[:170], ("  [" + end[-1][9:] + "]") if done and end else ""))
+        return 0
+    if cmd in ("m1", "m2", "firewall", "refill"):
+        mode = {"m2": "go"}.get(cmd, cmd)
+        t = time.time()
+        r = cortex("mission", "start", {"mode": mode})
+        if not r.get("ok"):
+            say("NOT started: " + why(r))
+            return 1
+        say("%s started (Cortex) - %s" % (cmd.upper(), r.get("label") or r.get("detail") or ""))
+        follow(os.path.join(R2_LOGS, "*.log"), t, r"=== (finished|exit -?[0-9]+|TIMED OUT|STOPPED)", cmd.upper())
+        return 0
+    if cmd == "stop":
+        r = cortex("mission", "stop")
+        if r.get("no_cortex"):
+            h = host()
+            say("Cortex is down - stopping on the rover directly")
+            rc, out = ssh(h, "touch /tmp/fpms-operator-stop; pkill -TERM -f '%s'; curl -s -m 3 -X POST http://127.0.0.1:8087/stop; echo; echo sent" % R2_PROCS,
+                          timeout=20)
+            say(out[-200:] or "rc=%d" % rc)
+            return 0 if "sent" in out else 1
+        say("STOP: " + ("sent" if r.get("ok") else why(r)) + ("" if not r.get("detail") else " - " + str(r["detail"])[:160]))
+        return 0 if r.get("ok") else 1
+    if cmd == "tankfull":
+        r = cortex("mission", "tankfull")
+        say(why(r) if not r.get("ok") else r.get("detail"))
+        return 0 if r.get("ok") else 1
+    if cmd == "sensors":
+        if arg not in ("on", "off"):
+            say("type: rover2 sensors on   or   rover2 sensors off")
+            return 2
+        r = cortex("mission", "sensors", {"on": arg == "on"})
+        say("sensors %s" % ("ON - zone alerts start missions" if r.get("enabled") else "OFF - zone alerts are ignored")
+            if r.get("ok") else why(r))
+        return 0 if r.get("ok") else 1
+    if cmd == "log":
+        f = newest(glob.glob(os.path.join(R2_LOGS, "*.log")))
+        if not f:
+            say("no mission logs yet")
+            return 1
+        lines = open(f, errors="replace").read().splitlines()
+        say("--- %s (%d lines, last 60)" % (f, len(lines)))
+        for l in lines[-60:]:
+            say(l)
+        return 0
+    if cmd == "check":
+        h = host()
+        if not pings(h):
+            say("Rover 2 (%s) does not answer - it is off or off the network" % h)
+            return 1
+        rc, out = ssh(h, "grep -q -- --once ~/fpms_rover2/scripts/fpms_selfheal.py && echo NEW || echo OLD", timeout=15)
+        if "NEW" in out:
+            rc, out = ssh(h, R2_ROS + "python3 ~/fpms_rover2/scripts/fpms_selfheal.py --once 2>&1", timeout=40)
+            say(out)
+            return rc
+        rc, out = ssh(h, "for u in fpms-rover-agent fpms-lidar-ros fpms-stm32-bridge fpms-pose fpms-waterd fpms-cored "
+                         "fpms-rosbridge fpms-selfheal; do printf '%-20s %s\\n' $u $(systemctl is-active $u); done; "
+                         "curl -s -m 3 http://127.0.0.1:8087/status | head -c 300; echo; tail -n 3 /var/log/fpms-selfheal.log",
+                      timeout=30)
+        say(out)
+        return rc
+    if cmd == "fix":
+        return r2_fix(arg)
+    if cmd == "m2mode":
+        # 2026-12-02 roadmap step 2 part 4: the M2 button (Cortex "go" -> run-m2step --go) runs the stripped M2 SIMPLE
+        # (m1_simple.py --target M2) while ~/.fpms_m2_simple exists on Rover 2, else the proven M2.
+        if arg not in ("", "simple", "proven"):
+            say("type: rover2 m2mode simple   (the stripped M2)   or   rover2 m2mode proven   (the proven M2, default)")
+            return 2
+        h = host()
+        if not pings(h):
+            say("Rover 2 (%s) does not answer - turn it on first" % h)
+            return 1
+        rc, out = ssh(h, "grep -c fpms_m2_simple ~/run-m2step; test -f ~/m2-flawless/fpms_rover2/scripts/m2_finder.py "
+                         "&& echo FINDER; test -f ~/.fpms_m2_simple && echo MODE=SIMPLE || echo MODE=PROVEN", timeout=20)
+        has = out.splitlines()[0].strip() not in ("", "0") and "FINDER" in out if out else False
+        now = "simple" if "MODE=SIMPLE" in out else "proven"
+        if arg == "":
+            say("M2 button runs: %s%s" % (now.upper(), "" if has else "   (M2 SIMPLE is NOT installed on Rover 2 yet: "
+                                          "~/fpms-staged/r2-step2/install.sh)"))
+            return 0
+        if arg == "simple" and not has:
+            say("NOT switched: M2 SIMPLE is not installed on Rover 2 yet - run ~/fpms-staged/r2-step2/install.sh first")
+            return 1
+        rc, out = ssh(h, "touch ~/.fpms_m2_simple" if arg == "simple" else "rm -f ~/.fpms_m2_simple", timeout=20)
+        if rc != 0:
+            say("NOT switched: %s" % (out[-200:] or "rc=%d" % rc))
+            return 1
+        say("M2 button now runs: %s" % ("SIMPLE - find the tree live, A* there, spray, reverse back to the start"
+                                         if arg == "simple" else "PROVEN - the proven outbound, spray, retrace home"))
+        return 0
+    if cmd == "off":
+        h = host()
+        if not pings(h):
+            say("Rover 2 already does not answer - it is off (or off the network). Flip the switch if it is still on.")
+            return 0
+        P = cortex_state() or {}
+        if ((P.get("mission") or {}).get("mission") or {}).get("running") or r2_busy(h):
+            say("NOT turning off: a mission is running. rover2 stop first.")
+            return 1
+        rc, out = ssh(h, "sync; sudo -n systemctl poweroff", timeout=20)
+        say("shutting down ...")
+        for i in range(60):
+            time.sleep(1)
+            if not pings(h):
+                say("Rover 2 is OFF (stopped answering after %d s) - flip its switch now." % (i + 1))
+                return 0
+        say("still answering after 60 s - check it, then flip the switch")
+        return 1
+    if cmd == "ssh":
+        os.execvp("ssh", ["ssh", "ubuntu@" + host()])
+    if cmd == "ip":
+        h = host()
+        say("%s  (%s)" % (h, "answers" if pings(h) else "not answering"))
+        return 0
+    say(HELP["rover2"])
+    return 0 if cmd in ("", "help") else 2
+
+
+R2_UNITS = {"water": ["fpms-waterd"], "lidar": ["fpms-lidar-ros"], "motors": ["fpms-stm32-bridge"],
+            "stop": ["fpms-cored"], "link": ["fpms-rosbridge"], "pose": ["fpms-pose"],
+            "all": ["fpms-cored", "fpms-stm32-bridge", "fpms-lidar-ros", "fpms-waterd", "fpms-pose", "fpms-rosbridge"]}
+
+
+def r2_fix(part):
+    if part in ("", "guide", "help"):
+        say(FIX["rover2"])
+        return 0
+    if part not in R2_UNITS and part != "reflash":
+        say("rover2 fix ... one of: %s, reflash   (rover2 fix = the guide)" % ", ".join(R2_UNITS))
+        return 2
+    h = host()
+    if not pings(h):
+        say("Rover 2 (%s) does not answer - it is off or off the network" % h)
+        return 1
+    P = cortex_state() or {}
+    if ((P.get("mission") or {}).get("mission") or {}).get("running") or r2_busy(h):
+        say("NOT fixing now: a mission is running (a restart would break it). rover2 stop first.")
+        return 1
+    if part == "reflash":
+        say("reflashing the water board firmware (about 1-2 min) ...")
+        rc, out = ssh(h, "P=$(ls /dev/serial/by-id/usb-Espressif* 2>/dev/null); [ -z \"$P\" ] && { echo 'water board NOT on USB - reseat its cable'; exit 3; }; "
+                         "sudo -n systemctl stop fpms-waterd; cd ~/water/pio_water && ~/.local/bin/pio run -e water_uart -t upload "
+                         "--upload-port $(readlink -f $P) 2>&1 | tail -n 4; R=$?; sudo -n systemctl start fpms-waterd; sleep 4; "
+                         "curl -s -m 3 http://127.0.0.1:8087/status | head -c 200", timeout=420)
+        say(out)
+        return rc
+    rc_all = 0
+    for u in R2_UNITS[part]:
+        r = cortex("mission", "restart", {"unit": u}, timeout=60)
+        if r.get("error") == "unit not in the whitelist" or r.get("no_cortex"):
+            rc, out = ssh(h, "sudo -n systemctl restart %s; systemctl is-active %s" % (u, u), timeout=60)
+            ok = out.strip().endswith("active") and rc == 0
+        else:
+            ok, out = bool(r.get("ok")), (r.get("active") or why(r))
+        say("%-18s %s" % (u, "restarted - " + out.strip().splitlines()[-1] if ok else "FAILED: " + out[-160:]))
+        rc_all |= 0 if ok else 1
+    if part == "pose":
+        say("it places itself in the saved map in ~20 s - rover2 check to see the fix")
+    return rc_all
+
+
+# ------------------------------------------------------------------ rover 1
+R1_NOISE = ("alert stream ended", "listening for sensor alerts")
+
+
+def r1_follow(target, since):
+    """Rover 1 writes its mission log only at the END - so show Cortex's dispatch lines live, then the result."""
+    say("--- %s live (Ctrl-C stops WATCHING; the rover carries on - STOP is: rover1 stop)" % target)
+    try:
+        fh = open(R1_DLOG, errors="replace") if os.path.exists(R1_DLOG) else None
+        if fh:
+            fh.seek(0, 2)
+        t0 = time.time()
+        while time.time() - t0 < 900:
+            for line in (fh.readlines() if fh else []):
+                if not any(x in line for x in R1_NOISE):
+                    say(line.rstrip()[11:])
+            done = [p for p in glob.glob(os.path.join(R1_LOGS, "*_%s.log" % target)) if os.path.getmtime(p) >= since]
+            if done:
+                res = [l.rstrip() for l in open(done[0], errors="replace")
+                       if re.search(r"DONE|COMPLETE|REFUSED|ABORT|FAILED|STOPPED|HOME", l)]
+                say("--- result (%s):" % os.path.basename(done[0]))
+                for l in res[-6:]:
+                    say(l[:200])
+                return
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        say("\n(stopped watching - Rover 1 is still going. STOP is: rover1 stop)")
+
+
+def r1(cmd, arg):
+    if cmd == "status":
+        P = cortex_state()
+        h = host()
+        say("Rover 1 at %s: %s" % (h, "ON (answers)" if pings(h) else "NOT answering (off, or off the network)"))
+        if P is None:
+            say("Cortex: not running (start it: cortex)")
+            return 0
+        M = P.get("map") or {}
+        say("AUTO  : %s" % ("ON - missions + sensor alerts allowed" if (M.get("auto") or {}).get("on")
+                            else "OFF - nothing moves (rover1 auto on)"))
+        d = M.get("dispatch") or {}
+        say("doing : %s%s" % (d.get("state") or "?", (" - queue " + ", ".join(d["queue"])) if d.get("queue") else ""))
+        tk = M.get("tank") or {}
+        if tk.get("auto"):
+            say("water : %s" % tk["auto"])
+        last = (d.get("trials") or {}).get("last")
+        if last:
+            say("last  : %s" % last[:170])
+        return 0
+    if cmd in ("m1", "m3"):
+        t = time.time()
+        r = cortex("map", "mission", {"target": cmd.upper()}, timeout=60)
+        if not r.get("ok"):
+            say("NOT started: " + why(r))
+            return 1
+        say("%s started (Cortex) - %s" % (cmd.upper(), str(r.get("detail") or "")[:160]))
+        r1_follow(cmd.upper(), t)
+        return 0
+    if cmd == "refill":
+        r = cortex("map", "refill", {}, timeout=60)
+        say(r.get("detail") if r.get("ok") else "NOT started: " + why(r))
+        return 0 if r.get("ok") else 1
+    if cmd == "stop":
+        r = cortex("map", "power", {"state": "off"}, timeout=200)
+        if r.get("no_cortex"):
+            say("Cortex is down - estop on the rover directly")
+            return r1("estop", "")
+        say("STOP: %s - AUTO is now %s" % ("sent" if r.get("ok") else why(r), "ON" if r.get("auto") else "OFF (rover1 auto on)"))
+        return 0 if r.get("ok") else 1
+    if cmd == "estop":
+        rc, out = ssh(host(), "~/estop 2>&1 || /usr/local/bin/fpms-estop 2>&1", timeout=20)
+        say(out[-300:] or "rc=%d" % rc)
+        return rc
+    if cmd == "auto":
+        if arg not in ("on", "off"):
+            say("type: rover1 auto on   or   rover1 auto off")
+            return 2
+        r = cortex("map", "auto", {"on": arg == "on"})
+        say("AUTO %s" % ("ON" if r.get("auto") else "OFF") if r.get("ok") else why(r))
+        return 0 if r.get("ok") else 1
+    if cmd == "tankfull":
+        r = cortex("map", "water_full", {})
+        say(r.get("detail") if r.get("ok") else why(r))
+        return 0 if r.get("ok") else 1
+    if cmd == "home":
+        say("Reset Pose: Rover 1 is standing on HOME ... (up to a minute)")
+        r = cortex("map", "reset_pose", {}, timeout=200)
+        say(why(r) if not r.get("ok") else (r.get("detail") or "done - HOME set"))
+        return 0 if r.get("ok") else 1
+    if cmd == "log":
+        f = newest(glob.glob(os.path.join(R1_LOGS, "*.log")))
+        if f:
+            lines = open(f, errors="replace").read().splitlines()
+            say("--- %s (%d lines, last 60)" % (f, len(lines)))
+            for l in lines[-60:]:
+                say(l)
+        if os.path.exists(R1_DLOG):
+            say("--- dispatch (last 15)")
+            for l in open(R1_DLOG, errors="replace").read().splitlines()[-15:]:
+                say(l)
+        return 0
+    if cmd == "check":
+        h = host()
+        if not pings(h):
+            say("Rover 1 (%s) does not answer - it is off or off the network" % h)
+            return 1
+        rc, out = ssh(h, "for u in fpms-ros-rover1 fpms-boot-ready; do printf '%-18s %s\\n' $u $(systemctl is-active $u); done; "
+                         "echo 'boot check said (newest last):'; journalctl -t fpms-boot-ready -b -n 4 --no-pager -o short 2>/dev/null "
+                         "| grep -v '^-- '; echo '@@JSON'; cat /run/fpms-boot-check.json 2>/dev/null; true", timeout=30)
+        out, _, js = out.partition("@@JSON")
+        say(out.rstrip())
+        try:                                   # boot check v2 (step 9) writes one result file - nothing is computed here
+            j = json.loads(js.strip())
+            say("=> boot check v2: %s (%s s after Linux start)" % (j.get("line") or j.get("verdict"), j.get("up_s")))
+        except ValueError:
+            pass
+        last = [l for l in out.splitlines() if "fpms-boot-ready[" in l]
+        if last and "READY to run missions" in last[-1] and "NOT ready" not in last[-1]:
+            say("=> the LAST boot check says READY" + (" (a 'failed' unit after a READY line is only the boot check's own "
+                "clean-up timing out - not the rover)" if "fpms-boot-ready    failed" in out else ""))
+        return rc
+    if cmd == "fix":
+        if arg in ("", "guide", "help"):
+            say(FIX["rover1"])
+            return 0
+        h = host()
+        if not pings(h):
+            say("Rover 1 (%s) does not answer" % h)
+            return 1
+        if ((cortex_state() or {}).get("map") or {}).get("dispatch", {}).get("state") not in (None, "idle"):
+            say("NOT fixing now: a mission is running. rover1 stop first.")
+            return 1
+        if arg == "ros":
+            rc, out = ssh(h, "sudo -n systemctl restart fpms-ros-rover1 && echo restarted; systemctl is-active fpms-ros-rover1",
+                          timeout=90)
+        elif arg in ("colour", "color"):
+            rc, out = ssh(h, R1_ROS + "ros2 service call /camera/toggle_color std_srvs/srv/SetBool '{data: false}' >/dev/null; "
+                             "sleep 2; ros2 service call /camera/toggle_color std_srvs/srv/SetBool '{data: true}' 2>&1 | tail -n 2",
+                          timeout=60)
+        else:
+            say("rover1 fix ... one of: ros, colour   (rover1 fix = the guide)")
+            return 2
+        say(out[-400:] or "rc=%d" % rc)
+        return rc
+    if cmd == "off":
+        h = host()
+        if not pings(h):
+            say("Rover 1 does not answer - flip its switch if it is still on.")
+            return 0
+        if ((cortex_state() or {}).get("map") or {}).get("dispatch", {}).get("state") not in (None, "idle"):
+            say("NOT turning off: a mission is running. rover1 stop first.")
+            return 1
+        rc, out = ssh(h, "/usr/local/bin/fpms-safe-off 2>&1 | tail -n 3", timeout=60)
+        say(out)
+        if "SAFE TO SWITCH OFF" in out:
+            say("-> flip Rover 1's POWER SWITCH now.")
+            return 0
+        say("fpms-safe-off did not say SAFE - do NOT flip the switch yet; rover1 stop, then try again")
+        return 1
+    if cmd == "ssh":
+        os.execvp("ssh", ["ssh", "ubuntu@" + host()])
+    if cmd == "ip":
+        h = host()
+        say("%s  (%s)" % (h, "answers" if pings(h) else "not answering"))
+        return 0
+    say(HELP["rover1"])
+    return 0 if cmd in ("", "help") else 2
+
+
+if __name__ == "__main__":
+    a = [x.lower() for x in sys.argv[1:]]
+    cmd, arg = (a + ["", ""])[:2]
+    try:
+        sys.exit((r1 if WHO == "rover1" else r2)(cmd, arg))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)

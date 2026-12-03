@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""
+waterd.py -- FPMS water subsystem supervisor.
+
+Owns the ESP32-S3 serial port exclusively and is the thing that turns a
+sensor fault into an actual rover stop. The ESP32 can kill its own two
+MOSFETs but has no way to reach the wheels; this daemon closes that gap.
+
+ON FAULT (sensor stuck / pinned at zero for 33 s, reported by the board):
+  1. STOP + PUMP_OFF written straight back to the board (belt and braces).
+  2. POST /api/stop on phase6  -> sets stop_requested, drive loops halt.
+  3. MQTT stop published to fpms-cored.
+  4. A flag file is written so the state survives a restart of this daemon.
+
+Why HTTP for the motor stop: phase6 holds the Yahboom motor serial port
+open exclusively, so nothing else can command the motors directly. Its
+POST /api/stop sets the cooperative stop_requested flag that every drive
+loop polls. That is the only in-band motor stop available.
+
+HTTP API (default :8087), so callers never fight for the serial port:
+  GET  /status              current level, state, fault
+  POST /spray?ms=3000       run the spray pump
+  POST /refill              start a refill (board self-terminates)
+  POST /refill/off          stop refilling
+  POST /stop                everything off
+  POST /clear               clear a latched fault
+  POST /cal/dry             capture dry reference
+  POST /cal/full            capture full reference
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+import glob
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+import serial
+
+BAUD = 115200
+HTTP_PORT = int(os.environ.get("FPMS_WATERD_PORT", "8087"))
+PHASE6_STOP = "http://127.0.0.1:8085/api/stop"
+FLAG_DIR = "/home/ubuntu/water"
+FAULT_FLAG = os.path.join(FLAG_DIR, "WATER_FAULT")
+CONF_PATH = "/etc/fpms/config.env"
+
+PREFERRED_PORT = ("/dev/serial/by-id/"
+                  "usb-Espressif_Systems_Espressif_Device_123456-if00")
+
+LOG_PATH = os.path.join(FLAG_DIR, "waterd.log")
+
+# --------------------------------------------------------------------------
+# drain: spray the tank down to empty, under a hard stall rule
+# --------------------------------------------------------------------------
+# Operator requirement: if the level does not change for 4 s, stop EVERYTHING.
+#
+# "Change" is measured against the LOWEST level seen so far, not the previous
+# sample. Measuring against the previous sample would let sensor noise reset
+# the timer forever and mask a pump that is not actually moving water.
+DRAIN_STALL_MS   = 4000     # no progress for this long -> stop everything
+DRAIN_MIN_DROP   = 10       # measured drain rate is ~6.6 counts/s and clean
+                            # samples are ~2.4 s apart, so 20 was unreachable.
+DRAIN_EMPTY_PCT  = 2        # at or below this, the tank reads empty
+DRAIN_MAX_MS     = 300000   # absolute ceiling on one drain
+# Pulsed pumping. ON long enough to move real water, OFF long enough for the
+# level reading to recover from the pump's electrical offset before sampling.
+PULSE_ON_MS      = 1500
+PULSE_OFF_MS     = 900
+SETTLE_MS        = 550      # into the OFF window before the sample is trusted
+STALL_MS         = 4000     # operator requirement, judged on clean samples
+DRAIN_REARM_MS   = 1000     # how often we re-arm the board's spray timer
+DRAIN_SPRAY_MS   = 2500     # board-side deadman: pump dies this long after
+                            # the last re-arm, so a dead Pi cannot leave it on
+
+DRAIN = {
+    "active": False,
+    "started": 0.0,
+    "best": None,
+    "last_progress": 0.0,
+    "reason": None,
+    "start_lvl": None,
+    "end_lvl": None,
+}
+
+# The mirror of the drain rule, for refilling. If the level is not RISING
+# while the refill pump runs, no water is arriving -- the intake is out of
+# the water, the tube is kinked, or the pump is not primed. Continuing would
+# run an R385 diaphragm dry, which damages it.
+#
+# Deliberately this stops the PUMP but does not stop the MOTORS. A refill
+# that fails at the lake is a mission failure, not a safety emergency. The
+# 33 s sensor-stuck rule still applies on top of this and does stop the
+# motors, because a lying sensor is a different class of problem.
+REFILL_STALL_MS  = 4000
+REFILL_MIN_RISE  = 10
+# This probe LAGS. After a drain it stays wetted above the true waterline and
+# reads high, then settles down over ~10 s. Start a refill in that window and
+# the film draining down outruns the tank filling up, so the reading FALLS
+# while water is genuinely arriving -- and a bare 4 s rule trips on the
+# artifact. Measured: a refill stopped for "no rise" at lvl 1487 was reading
+# 1703 ten seconds later. So do not arm the stall check until the reading has
+# settled, or until this grace period has passed.
+REFILL_GRACE_MS  = 12000
+REFILL_SETTLE_MS = 8000     # max wait for the reading to stop trending
+REFILL_REARM_MS  = 1000
+REFILL_ON_MS     = 2500     # board-side deadman between re-arms
+
+REFILL = {
+    "active": False,
+    "started": 0.0,
+    "best": None,
+    "last_progress": 0.0,
+    "reason": None,
+    "start_lvl": None,
+    "end_lvl": None,
+}
+
+
+def log(msg):
+    line = "%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line, flush=True)
+    try:
+        with open(LOG_PATH, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+# --------------------------------------------------------------------------
+# shared state
+# --------------------------------------------------------------------------
+STATE = {
+    "port": None,
+    "connected": False,
+    "state": "?",
+    "raw": None,
+    "lvl": None,
+    "pct": None,
+    "low": None,
+    "targ": None,
+    "dry": None,
+    "full": None,
+    "spray": None,
+    "refill": None,
+    "fault": None,
+    "last_line": "",
+    "last_rx": 0.0,
+    "stop_fired": 0.0,
+    "stop_results": [],
+}
+LOCK = threading.Lock()
+TXQ = []
+TXLOCK = threading.Lock()
+
+# While faulted the board repeats its FAULT line every 250 ms. After we send
+# CLEAR there are still several of those in flight, and acting on them would
+# instantly re-raise the fault we just cleared. Ignore FAULT lines briefly
+# after a clear so the board has time to stop emitting them.
+CLEAR_GRACE_S = 3.0
+CLEARED_AT = [0.0]
+
+
+def tx(cmd):
+    with TXLOCK:
+        TXQ.append(cmd)
+
+
+# --------------------------------------------------------------------------
+# motor stop
+# --------------------------------------------------------------------------
+def _mqtt_conf():
+    conf = {}
+    try:
+        with open(CONF_PATH) as f:
+            for ln in f:
+                ln = ln.strip()
+                if not ln or ln.startswith("#") or "=" not in ln:
+                    continue
+                k, v = ln.split("=", 1)
+                conf[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return conf
+
+
+def stop_motors(reason):
+    """Every available route to halt the wheels. Never raises."""
+    results = []
+
+    # 1. phase6 cooperative stop -- the only in-band motor stop that exists
+    try:
+        req = urllib.request.Request(PHASE6_STOP, data=b"{}",
+                                     headers={"Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=4) as r:
+            results.append("phase6:%d" % r.status)
+    except Exception as e:
+        results.append("phase6:ERR %s" % e)
+
+    # 2. fpms-cored MQTT stop
+    try:
+        import paho.mqtt.publish as publish
+        c = _mqtt_conf()
+        thing = c.get("FPMS_THING_NAME", "rover2")
+        host = c.get("FPMS_MQTT_HOST", "127.0.0.1")
+        port = int(c.get("FPMS_MQTT_PORT", "1883"))
+        user = c.get("FPMS_MQTT_USER")
+        pw = c.get("FPMS_MQTT_PASS")
+        auth = {"username": user, "password": pw} if user else None
+        publish.single("fpms/%s/commands/stop" % thing,
+                       json.dumps({"src": "waterd", "reason": reason}),
+                       hostname=host, port=port, auth=auth, qos=1)
+        results.append("mqtt:ok")
+    except Exception as e:
+        results.append("mqtt:ERR %s" % e)
+
+    log("STOP MOTORS (%s) -> %s" % (reason, ", ".join(results)))
+    return results
+
+
+def on_fault(reason):
+    with LOCK:
+        if time.time() - STATE["stop_fired"] < 10:
+            return                      # already handled, do not spam
+        STATE["stop_fired"] = time.time()
+
+    log("FAULT DETECTED: %s -- killing pumps and motors" % reason)
+    tx("STOP")
+    tx("PUMP_OFF")
+
+    try:
+        os.makedirs(FLAG_DIR, exist_ok=True)
+        with open(FAULT_FLAG, "w") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), reason))
+    except OSError:
+        pass
+
+    res = stop_motors(reason)
+    with LOCK:
+        STATE["stop_results"] = res
+
+
+# --------------------------------------------------------------------------
+# serial
+# --------------------------------------------------------------------------
+def candidate_ports():
+    out = []
+    if os.path.exists(PREFERRED_PORT):
+        out.append(PREFERRED_PORT)
+    for pat in ("/dev/serial/by-id/*Espressif*", "/dev/serial/by-id/*JTAG*",
+                "/dev/ttyACM*"):
+        for p in sorted(glob.glob(pat)):
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def open_port(port):
+    """Open the board's port the way its hardware USB-CDC needs.
+
+    DTR must be asserted: HWCDC treats it as "a terminal is attached" and
+    silently discards output while it is low, which looks exactly like a
+    dead board. RTS is left low so that on a UART-bridge board it does not
+    sit on EN holding the chip in reset.
+    """
+    s = serial.Serial()
+    s.port = port
+    s.baudrate = BAUD
+    s.timeout = 0.4
+    s.dtr = True
+    s.rts = False
+    s.open()
+    try:
+        s.dtr = True
+        s.rts = False
+    except Exception:
+        pass
+    return s
+
+
+def parse_line(ln):
+    """Update STATE from one board line. Returns a fault reason or None."""
+    with LOCK:
+        STATE["last_line"] = ln
+        STATE["last_rx"] = time.time()
+
+    if ln.startswith("FAULT "):
+        rest = ln[6:].split()
+        reason = rest[0] if rest else "UNKNOWN"
+        if time.time() - CLEARED_AT[0] < CLEAR_GRACE_S:
+            return None                      # stale, from before the CLEAR
+        with LOCK:
+            STATE["fault"] = reason
+            STATE["state"] = "FAULT"
+        return reason
+
+    if ln.startswith("ST "):
+        parts = ln.split()
+        d = {}
+        for tok in parts[2:]:
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                d[k] = v
+        with LOCK:
+            STATE["state"] = parts[1] if len(parts) > 1 else "?"
+            for k in ("raw", "lvl", "pct", "low", "targ", "dry", "full", "sens",
+                      "spray", "refill"):
+                if k in d:
+                    try:
+                        STATE[k] = int(d[k])
+                    except ValueError:
+                        STATE[k] = d[k]
+            f = d.get("fault", "-")
+            STATE["fault"] = None if f == "-" else f
+        if STATE["state"] == "FAULT":
+            return STATE["fault"] or "UNKNOWN"
+    return None
+
+
+def serial_loop():
+    ser = None
+    while True:
+        if ser is None:
+            for p in candidate_ports():
+                try:
+                    ser = open_port(p)
+                    time.sleep(1.5)             # let a reset-on-open settle
+                    try:
+                        ser.reset_input_buffer()
+                    except Exception:
+                        pass
+                    with LOCK:
+                        STATE["port"] = p
+                        STATE["connected"] = True
+                    log("connected %s" % p)
+                    tx("ID?")
+                    break
+                except Exception as e:
+                    log("open %s failed: %s" % (p, e))
+                    ser = None
+            if ser is None:
+                with LOCK:
+                    STATE["connected"] = False
+                time.sleep(3)
+                continue
+
+        try:
+            with TXLOCK:
+                pending, TXQ[:] = list(TXQ), []
+            for cmd in pending:
+                ser.write((cmd + "\n").encode())
+                ser.flush()
+
+            try:
+                raw = ser.readline()
+            except serial.SerialException:
+                # The kernel can report a USB-CDC port readable while
+                # returning nothing, right after enumeration. Transient,
+                # not a reason to tear the connection down.
+                time.sleep(0.1)
+                continue
+
+            if raw:
+                ln = raw.decode("utf-8", "replace").strip()
+                if ln:
+                    reason = parse_line(ln)
+                    if reason:
+                        on_fault(reason)
+        except Exception as e:
+            log("serial error: %s -- reconnecting" % e)
+            try:
+                ser.close()
+            except Exception:
+                pass
+            ser = None
+            with LOCK:
+                STATE["connected"] = False
+            time.sleep(2)
+
+
+def drain_stop(reason, fault=False):
+    """End a drain. `fault` means the operator's stop-everything rule fired."""
+    DRAIN["active"] = False
+    DRAIN["reason"] = reason
+    with LOCK:
+        DRAIN["end_lvl"] = STATE.get("lvl")
+    tx("PUMP_OFF")
+    tx("STOP")
+    log("DRAIN stopped: %s (lvl %s -> %s)"
+        % (reason, DRAIN.get("start_lvl"), DRAIN.get("end_lvl")))
+    if fault:
+        on_fault(reason)
+
+
+def refill_stop(reason):
+    REFILL["active"] = False
+    REFILL["reason"] = reason
+    with LOCK:
+        REFILL["end_lvl"] = STATE.get("lvl")
+    tx("REFILL OFF")
+    tx("PUMP_OFF")
+    log("REFILL stopped: %s (lvl %s -> %s)"
+        % (reason, REFILL.get("start_lvl"), REFILL.get("end_lvl")))
+
+
+def faulted_now():
+    with LOCK:
+        return bool(STATE.get("fault"))
+
+
+def _clean_level():
+    """Level as sampled with the pump off. See pumped_loop for why."""
+    with LOCK:
+        return STATE.get("lvl"), STATE.get("pct")
+
+
+def pumped_loop(kind, on_cmd, to_pct, max_s, min_delta, falling):
+    """Run a pump in pulses and judge progress only on valid samples.
+
+    MEASURED: running either pump depresses the level reading by 35-50
+    counts, instantly, and it recovers the moment the pump stops. That is
+    larger than the progress threshold, so a reading taken while pumping is
+    not usable -- it made a refill that was genuinely filling look stalled.
+
+    So the pump is duty-cycled and the level is only read during the OFF
+    window, after the reading has had time to recover. Every clean sample is
+    ~PULSE_MS apart, which is why the operator's 4 s stall rule is evaluated
+    across whole cycles rather than continuously: a valid measurement simply
+    does not exist more often than that with this sensor.
+    """
+    d = DRAIN if kind == "drain" else REFILL
+    lvl0, _ = _clean_level()
+    now = time.time()
+    d.update(active=True, started=now, best=lvl0, last_progress=now,
+             reason=None, start_lvl=lvl0, end_lvl=None)
+    log("%s started at lvl=%s (pulsed %dms on / %dms off; needs %d-count %s "
+        "within %.0fs)"
+        % (kind.upper(), lvl0, PULSE_ON_MS, PULSE_OFF_MS, min_delta,
+           "drop" if falling else "rise", STALL_MS / 1000.0))
+
+    armed_at = now + (0 if falling else REFILL_GRACE_MS / 1000.0)
+
+    while d["active"]:
+        # ---- pump ON ----
+        tx(on_cmd)
+        t_on = time.time()
+        while time.time() - t_on < PULSE_ON_MS / 1000.0:
+            if not d["active"]:
+                break
+            if faulted_now():
+                (drain_stop if kind == "drain" else refill_stop)(
+                    "board fault", **({"fault": False} if kind == "drain" else {}))
+                return
+            time.sleep(0.05)
+        if not d["active"]:
+            break
+
+        # ---- pump OFF, let the reading recover, then sample ----
+        tx("PUMP_OFF")
+        time.sleep(SETTLE_MS / 1000.0)
+        lvl, pct = _clean_level()
+        now = time.time()
+
+        if lvl is not None:
+            if d["best"] is None:
+                d["best"] = lvl
+            elif (falling and lvl <= d["best"] - min_delta) or                  (not falling and lvl >= d["best"] + min_delta):
+                d["best"] = lvl
+                d["last_progress"] = now
+
+        if pct is not None and pct >= 0:
+            if falling and pct <= to_pct:
+                drain_stop("reached %d%%" % to_pct, fault=False)
+                return
+            # The stall check below is armed only after REFILL_GRACE_MS
+            # because this probe reads HIGH for ~10s after water touches it.
+            # That same lag fools THIS check even harder: one 1.5s pulse
+            # splashed the probe to lvl 1945 from a genuinely empty tank
+            # (dry ref 373), pct read 99, and the refill quit as "full" 2.05s
+            # in -- one pulse. The reading then decayed ~1 count/s for
+            # minutes. A full tank does not do that. So do not believe
+            # "full" until the reading has settled either.
+            if not falling and pct >= to_pct and now >= armed_at:
+                refill_stop("full")
+                return
+
+        if now >= armed_at and (now - d["last_progress"]) >= STALL_MS / 1000.0:
+            if falling:
+                # The operator's rule: stop EVERYTHING, motors included.
+                drain_stop("STALL_NO_CHANGE_4S", fault=True)
+            else:
+                refill_stop("STALL_NO_RISE")
+            return
+
+        if now - d["started"] >= max_s:
+            (drain_stop if kind == "drain" else refill_stop)(
+                *(("maxtime", False) if kind == "drain" else ("maxtime",)))
+            return
+
+        rest = PULSE_OFF_MS / 1000.0 - SETTLE_MS / 1000.0
+        if rest > 0:
+            time.sleep(rest)
+
+    tx("PUMP_OFF")
+
+
+def drain_loop(to_pct=DRAIN_EMPTY_PCT, max_s=DRAIN_MAX_MS / 1000.0):
+    pumped_loop("drain", "SPRAY:%d" % (PULSE_ON_MS + 400), to_pct, max_s,
+                DRAIN_MIN_DROP, True)
+
+
+def refill_loop(max_s=60):
+    with LOCK:
+        targ = STATE.get("targ") or 90
+    pumped_loop("refill", "REFILL:%d" % (PULSE_ON_MS + 400), targ, max_s,
+                REFILL_MIN_RISE, False)
+
+
+def watchdog_loop():
+    """The board going silent is itself a fault once it has been talking."""
+    while True:
+        time.sleep(2)
+        with LOCK:
+            last = STATE["last_rx"]
+            conn = STATE["connected"]
+        if conn and last and (time.time() - last) > 10:
+            log("board silent >10 s")
+            on_fault("BOARD_SILENT")
+            with LOCK:
+                STATE["last_rx"] = time.time()   # avoid a tight repeat
+
+
+# --------------------------------------------------------------------------
+# HTTP
+# --------------------------------------------------------------------------
+class H(BaseHTTPRequestHandler):
+    def _send(self, code, obj):
+        b = json.dumps(obj, indent=1).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path in ("/status", "/", "/api/status"):
+            with LOCK:
+                d = dict(STATE)
+            d["drain"] = dict(DRAIN)
+            d["refill_run"] = dict(REFILL)
+            self._send(200, d)
+        else:
+            self._send(404, {"ok": False, "err": "no such path"})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        p = u.path.rstrip("/")
+
+        if p == "/spray":
+            ms = int(q.get("ms", ["3000"])[0])
+            tx("SPRAY:%d" % max(0, min(ms, 10000)))
+            self._send(200, {"ok": True, "sent": "SPRAY:%d" % ms})
+        elif p == "/refill":
+            if REFILL["active"]:
+                self._send(409, {"ok": False, "err": "refill already running"})
+                return
+            if faulted_now():
+                self._send(409, {"ok": False, "err": "board is faulted, CLEAR first"})
+                return
+            secs = float(q.get("max", ["60"])[0])
+            threading.Thread(target=refill_loop, args=(secs,),
+                             daemon=True).start()
+            self._send(200, {"ok": True, "started": True, "max_s": secs,
+                             "stall_ms": REFILL_STALL_MS,
+                             "min_rise": REFILL_MIN_RISE})
+        elif p == "/refill/off":
+            if REFILL["active"]:
+                refill_stop("host")
+            tx("REFILL OFF")
+            self._send(200, {"ok": True, "sent": "REFILL OFF"})
+        elif p == "/drain":
+            if DRAIN["active"]:
+                self._send(409, {"ok": False, "err": "drain already running"})
+                return
+            if faulted_now():
+                self._send(409, {"ok": False, "err": "board is faulted, CLEAR first"})
+                return
+            to_pct = int(q.get("to", [str(DRAIN_EMPTY_PCT)])[0])
+            threading.Thread(target=drain_loop, args=(to_pct,),
+                             daemon=True).start()
+            self._send(200, {"ok": True, "started": True, "to_pct": to_pct,
+                             "stall_ms": DRAIN_STALL_MS,
+                             "min_drop": DRAIN_MIN_DROP})
+        elif p == "/drain/off":
+            if DRAIN["active"]:
+                drain_stop("host", fault=False)
+            self._send(200, {"ok": True, "sent": "drain off"})
+        elif p == "/stop":
+            if DRAIN["active"]:
+                drain_stop("host stop", fault=False)
+            if REFILL["active"]:
+                refill_stop("host stop")
+            tx("STOP")
+            self._send(200, {"ok": True, "sent": "STOP"})
+        elif p == "/clear":
+            if DRAIN["active"]:
+                drain_stop("cleared", fault=False)
+            if REFILL["active"]:
+                refill_stop("cleared")
+            DRAIN["reason"] = None
+            REFILL["reason"] = None
+            CLEARED_AT[0] = time.time()
+            tx("CLEAR")
+            with LOCK:
+                STATE["stop_fired"] = 0.0
+                STATE["fault"] = None
+            # Remove the flag after the grace window, so a stale in-flight
+            # FAULT cannot recreate it a moment after we delete it.
+            def _finish_clear():
+                time.sleep(CLEAR_GRACE_S + 0.5)
+                try:
+                    os.remove(FAULT_FLAG)
+                except OSError:
+                    pass
+                log("fault cleared")
+            threading.Thread(target=_finish_clear, daemon=True).start()
+            self._send(200, {"ok": True, "sent": "CLEAR",
+                             "flag_cleared_in_s": CLEAR_GRACE_S + 0.5})
+        elif p == "/cal/dry":
+            tx("CAL DRY")
+            self._send(200, {"ok": True, "sent": "CAL DRY"})
+        elif p == "/cal/full":
+            tx("CAL FULL")
+            self._send(200, {"ok": True, "sent": "CAL FULL"})
+        elif p == "/cmd":
+            c = q.get("c", [""])[0]
+            if not c:
+                self._send(400, {"ok": False, "err": "missing c="})
+                return
+            tx(c)
+            self._send(200, {"ok": True, "sent": c})
+        else:
+            self._send(404, {"ok": False, "err": "no such path"})
+
+
+def main():
+    os.makedirs(FLAG_DIR, exist_ok=True)
+    log("waterd starting, http :%d" % HTTP_PORT)
+    threading.Thread(target=serial_loop, daemon=True).start()
+    threading.Thread(target=watchdog_loop, daemon=True).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), H)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

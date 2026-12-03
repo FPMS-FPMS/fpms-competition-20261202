@@ -1,0 +1,20 @@
+#!/bin/bash
+# The autonomous water refill. REFILL-WORKS-20260904.
+#   run-refill           pre-flight only, drives nothing
+#   run-refill --go      turn L 90, fwd 270, S1, refill, back 315, face forward
+#   run-refill --sensor  read the ESP32 level and exit, starts no ROS node
+#   run-refill --stay    stop at the water, leave the tube deployed
+#   run-refill --whatsclose   body gap per sector, drives nothing
+# Extra args pass straight through, so --max-s 15 and --target-pct work.
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+export FPMS_TURN_SPIN_SPEED="${FPMS_TURN_SPIN_SPEED:-80}"  # 2026-11-27: slower turns (verified refill)
+cd "$HOME/fpms_rover2" || exit 1
+case "$1" in
+  --go)     shift; python3 -u scripts/water_refill.py --run "$@" 2>&1 | tee ~/refill-last.log; exit ${PIPESTATUS[0]} ;;
+  --sensor) shift; exec python3 -u scripts/water_refill.py --sensor-only "$@" ;;
+  --stay)   shift; exec python3 -u scripts/water_refill.py --run --stay "$@" ;;
+  --whatsclose) shift; exec python3 -u scripts/whats_close.py "$@" ;;
+  *)        exec python3 -u scripts/water_refill.py "$@" ;;
+esac

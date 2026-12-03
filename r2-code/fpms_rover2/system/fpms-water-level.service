@@ -1,0 +1,14 @@
+[Unit]
+Description=FPMS water level - auto-calibrating tank volume (Kalman on pump volumes + sensor), HTTP :8088
+After=network-online.target fpms-waterd.service fpms-water-filter.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/bin/bash -c "source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=20; export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml; exec python3 -u /home/ubuntu/fpms_rover2/scripts/fpms_water_level.py"
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

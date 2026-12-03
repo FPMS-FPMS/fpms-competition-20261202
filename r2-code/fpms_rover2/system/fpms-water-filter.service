@@ -1,0 +1,14 @@
+[Unit]
+Description=FPMS water level - ROS filters chain (median + mean) + settled flag
+After=network-online.target fpms-waterd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/bin/bash -c "source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; export ROS_DOMAIN_ID=20; export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml; exec ros2 run fpms_water water_filter_node --ros-args --params-file /home/ubuntu/ros2_ws/install/fpms_water/share/fpms_water/config/water_filter.yaml"
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

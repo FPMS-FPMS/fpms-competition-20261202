@@ -1,0 +1,17 @@
+#!/bin/bash
+# The M2 mission. M2-HOME-26MM-20260904.
+#   run-m2            pre-flight only, drives nothing
+#   run-m2 --plan     + solve and print the route
+#   run-m2 --go       drive the full sequence
+#   run-m2 --spray    out, dock, spray, stop there
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=20
+export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds_udp_only.xml
+cd "$HOME/fpms_rover2" || exit 1
+case "$1" in
+  --go)    exec python3 -u run_mission.py --run --back-to-obstacle --target "${2:-M2}" ;;
+  --spray) exec python3 -u run_mission.py --run --no-return --target "${2:-M2}" ;;
+  --plan)  exec python3 -u run_mission.py --plan --target "${2:-M2}" ;;
+  --test)  exec python3 test/test_stack.py ;;
+  *)       exec python3 -u run_mission.py "$@" ;;
+esac

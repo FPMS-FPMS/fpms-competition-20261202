@@ -1,0 +1,8 @@
+#!/bin/sh
+# Login autostart: wait (up to 30 s) for the Cortex backend, then open the
+# Cortex app window. 2026-09-30.
+for i in $(seq 1 30); do
+  curl -s -o /dev/null --max-time 2 http://127.0.0.1:8770/ && break
+  sleep 1
+done
+exec /home/aryan/.local/bin/cortex
