@@ -82,3 +82,11 @@ Secrets scan before upload:
   - zone 1 -> Rover 1 M1;
   - 3 s after its spray, Rover 2 took M1: wheels at full speed, sprayed, back 40 mm / -1.8 deg, rc 0;
   - 16:21:34 Rover 2 repeated M2 on its own.
+
+## 2026-12-03 18:14:12: M2 sensor no-run limit 5 -> 10 min (operator: "for m2, increase no run limit from 5 to 10 minutes")
+- **Now:** a SENSOR start of M2 (zone 2), and the while-in-alert repeat, wait 10 min from the last sensor START. M1 (zone 1 hand-over) stays 5 min. Buttons never wait. RESET M2 TIMER clears it.
+- **Files:**
+  - `backend/panel_mission.py` 4473cd74 -> **5692ddb5** (`ZD_SENSOR_EVERY_MODE = {"go": 600.0}`, `_zd_every()`).
+  - `web/panel_lidar.js` 54d84206 -> **81058b43** (button tooltip only).
+  - Backups `.bak-20261203-m2ten`.
+- **Tests:** test_m2ten 13/13. With M2 set back to 300 s, every5 / offline / m2timer / neverrefuse give results identical to the live file. Not yet exercised by a real zone 2 alert.

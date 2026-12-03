@@ -874,6 +874,14 @@ ZD_STATE = os.path.expanduser("~/.local/state/fpms/r2_sensor_dispatch.json")
 # M1 / M2 is allowed once per 5 min, counted from the START of the last SENSOR-started run of that mission (saved, so a
 # Cortex restart keeps it). Button runs never wait and never count. Replaces the old 30 s-after-the-end cooldown.
 ZD_SENSOR_EVERY_S = 300.0
+# 2026-12-03 ~18:0x operator: "for m2, increase no run limit from 5 to 10 minutes" - a SENSOR start / repeat of M2
+# (zone 2) waits 10 min; M1 (zone 1 hand-over) keeps ZD_SENSOR_EVERY_S. Buttons still never wait.
+ZD_SENSOR_EVERY_MODE = {"go": 600.0}
+
+
+def _zd_every(mode):
+    """the sensor no-run window of this mission, in seconds"""
+    return ZD_SENSOR_EVERY_MODE.get(mode, ZD_SENSOR_EVERY_S)
 # 2026-12-02 18:05 operator: zone 1 is NEVER handed to Rover 2 until Rover 2's M1 is re-measured (the tree moved; at 17:59
 # Rover 2 took a still-active zone 1 alert, drove to its OLD M1 and sprayed at nothing) and the operator OKs the number.
 ZD_REPEAT_SETTLE_S = 15.0   # 2026-12-02: no M2 repeat until this long after ANY run ended (the spray count catches up)
@@ -1240,7 +1248,7 @@ class ZoneDispatch:
             # 2026-12-02 ~18:12 the REPEAT stopped at SPRAYS_PER_TANK ("repeat only while it has water").
             # 2026-12-03 ~16:15 operator: "it should never refuse" - it repeats at ANY tank count and sprays.
             now = time.time()
-            if now - tried.get(mode, 0.0) < ZD_SENSOR_EVERY_S:
+            if now - tried.get(mode, 0.0) < _zd_every(mode):
                 continue
             if not _r2_up():
                 continue
@@ -1253,7 +1261,8 @@ class ZoneDispatch:
             self.queue.append(mode)
             reps.add(mode)
             self.q_src[mode] = (name, self.alert_since.get(name), now); self.tries[mode] = 0
-            self._ev("%s still in ALERT - %s again (every 5 min while the alert stays on)" % (name, ZONE_LABEL[mode]))
+            self._ev("%s still in ALERT - %s again (every %d min while the alert stays on)"
+                     % (name, ZONE_LABEL[mode], _zd_every(mode) // 60))
 
     def _nodes(self):
         import sys as _s
@@ -1267,14 +1276,15 @@ class ZoneDispatch:
         started it less than ZD_SENSOR_EVERY_S (5 min) ago. Buttons never come through here."""
         snap = RUN.snapshot()
         if snap["mode"] == mode and RUN.running():
-            return ZD_SENSOR_EVERY_S
-        return max(0.0, ZD_SENSOR_EVERY_S - (time.time() - self.sensor_start.get(mode, 0.0)))
+            return _zd_every(mode)
+        return max(0.0, _zd_every(mode) - (time.time() - self.sensor_start.get(mode, 0.0)))
 
     def _cool_txt(self):
         """' | sensor cooldown: M1 3m12s' for the status line, or ''."""
         left = [(ZONE_LABEL[m], self._cooling(m)) for m in ("m1", "go")]
         left = ["%s %dm%02ds" % (n, int(c) // 60, int(c) % 60) for n, c in left if c > 0]
-        return (" | sensor cooldown (one sensor trip per zone every 5 min): " + ", ".join(left)) if left else ""
+        return ((" | sensor cooldown (one sensor trip: M2 every %d min, M1 every %d min): "
+                 % (_zd_every("go") // 60, _zd_every("m1") // 60)) + ", ".join(left)) if left else ""
 
     def _r2_boot_watch(self):
         """2026-11-06 operator: "next boot, it's ready to test full mission even without me telling it".
@@ -1391,8 +1401,8 @@ class ZoneDispatch:
             if cool > 0:
                 self._ev("%s ALERT ignored - %s sensor cooldown (%s)" % (name, ZONE_LABEL[mode],
                          "it is running" if RUN.running() and RUN.snapshot()["mode"] == mode
-                         else "one sensor trip every 5 min - %dm%02ds left; the button still works"
-                         % (int(cool) // 60, int(cool) % 60)))
+                         else "one sensor trip every %d min - %dm%02ds left; the button still works"
+                         % (_zd_every(mode) // 60, int(cool) // 60, int(cool) % 60)))
                 continue
             self.queue.append(mode)
             self.q_src[mode] = (name, self.alert_since.get(name), time.time()); self.tries[mode] = 0
@@ -1429,7 +1439,8 @@ class ZoneDispatch:
             self.status = "OFF - zone alerts are logged, never driven"
             return
         if not self.queue:
-            self.status = ("ON - waiting for a zone alert (zone 2 -> M2, again every 5 min while it stays on; "
+            self.status = ("ON - waiting for a zone alert (zone 2 -> M2, again every %d min while it stays on; "
+                           % (_zd_every("go") // 60)
                            + ("zone 1 -> M1 when Rover 1 cannot: refilling right now, AUTO off or off)" if R2_TAKES_ZONE1
                               else "zone 1 is Rover 1's only until Rover 2's M1 is re-measured)")
                            + self._cool_txt())
@@ -1524,8 +1535,8 @@ class ZoneDispatch:
             self._ev("%s NOT started: %s" % (ZONE_LABEL[mode], r.get("error")))
             self._requeue(mode, src, tries, r.get("error") or "refused")
         else:
-            self._ev("%s started by the sensor (next sensor start of %s in 5 min at the earliest)"
-                     % (ZONE_LABEL[mode], ZONE_LABEL[mode]))
+            self._ev("%s started by the sensor (next sensor start of %s in %d min at the earliest)"
+                     % (ZONE_LABEL[mode], ZONE_LABEL[mode], _zd_every(mode) // 60))
             self.started = time.time()
             self.sensor_start[mode] = self.started
             try:

@@ -129,7 +129,7 @@ export function mount(root, api = {}) {
   const bSetHome = h('button', { text: 'SET HOME HERE' });
   const bAuto = h('button', { text: 'SENSORS: --' });
   // 2026-12-02 operator: "add a button where I can reset the M2 5 minute timer for sensor"
-  const bTimer = h('button', { text: 'RESET M2 TIMER', title: 'Clear the 5-min sensor timer for M2: the next zone 2 alert (or one still on) starts M2 at once. The tank count still applies.' });
+  const bTimer = h('button', { text: 'RESET M2 TIMER', title: 'Clear the 10-min sensor timer for M2: the next zone 2 alert (or one still on) starts M2 at once. The tank count still applies.' });
   const bCam = h('button', { text: 'REFRESH CAMERA' });
   bCam.style.display = 'none';
   const msg = h('div', { class: 'runmsg' });
