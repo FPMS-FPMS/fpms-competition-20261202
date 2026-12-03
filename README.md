@@ -2,7 +2,11 @@
 
 Operator, after the 20:50-20:52 run: "EVERYTHING WORKED END TO END PERFECTLY ... THIS IS THE COMPETITION VERSION ... NO MORE CHANGES TO CODE EVER".
 
-This private repo is the GitHub copy of that version. The exact byte-for-byte archives stay on fpmspc in `~/fpms-staged/save-20261202-COMPETITION/`. They include SSH keys and Wi-Fi configs, so they are not uploaded here.
+This private repo is the GitHub copy of that version.
+- **The release holds:** both rovers' full git histories (bundles), Rover 1's byte archives, and a CLEANED byte archive of Rover 2 in 2 parts.
+- **Cleaned = left out:** `.ssh` (private keys), shell history, the Chromium profile, the Arduino CLI secret, Wi-Fi configs.
+- **The complete archives** (with those files) stay offline on fpmspc in `~/fpms-staged/save-20261202-COMPETITION/`.
+- **A second copy** of the hub/Cortex archive + both bundles is on Rover 2's disk: `~/fpms-competition-backup-20261202/`.
 
 ## The run that froze it (all from the zone sensors, EST)
 - **20:50:27:** Rover 2 started M2 from the sensor (zone 2's every-5-min repeat).
@@ -19,7 +23,7 @@ This private repo is the GitHub copy of that version. The exact byte-for-byte ar
 | `r2-code/` | Rover 2's tracked files at tag `COMPETITION-20261202` (= 24fd419) | Rover 2, git root `/home/ubuntu` |
 | `r1-code/` | Rover 1's tracked files at tag `COMPETITION-20261202` (= `R1-COMPETITION-20261202` = bea1ebf, branch live-avoid) | Rover 1 |
 | `r1-meta/` | WORKING R1's save README + sha256 of every file in Rover 1's two byte archives | |
-| Release `COMPETITION-20261202` | `r2-COMPETITION-20261202.bundle` = Rover 2's whole git history (582 commits, all refs); `fpms_rover1-COMPETITION-20261202.bundle` = Rover 1's (446 commits); Rover 1 byte archives `rover1-home-...tar.gz` (400 MB, no .ssh / bash history / bags) + `rover1-system-...tar.gz` | |
+| Release `COMPETITION-20261202` | `r2-COMPETITION-20261202.bundle` = Rover 2's whole git history (582 commits, all refs). `fpms_rover1-COMPETITION-20261202.bundle` = Rover 1's (446 commits). Rover 1 byte archives `rover1-home-...tar.gz` (400 MB; no .ssh / bash history / bags) + `rover1-system-...tar.gz`. Rover 2 cleaned byte archive `r2-bytes-clean-...tar.gz.part-00` + `part-01` + `r2-bytes-clean-SHA256SUMS.txt`. Rejoin: `cat part-00 part-01 > r2-bytes-clean-COMPETITION-20261202.tar.gz`, then `sha256sum -c`. | |
 
 Key live files (md5, first 8):
 
@@ -54,5 +58,5 @@ Key live files (md5, first 8):
 - **Rover 2 byte-for-byte** (home without bags/toolchains, `/etc/systemd/system/fpms*`, `/usr/local/bin`, `/usr/local/sbin`): `r2-bytes-COMPETITION-20261202.tar.gz` on fpmspc.
 
 Secrets scan before upload:
-- Private keys, GitHub/AWS/Google/Slack/OpenAI/Anthropic tokens, `password=` / `psk=` / `secret=` values, a stored sudo password: no hits in these files or in Rover 2's whole git history.
+- Private keys, GitHub/AWS/Google/Slack/OpenAI/Anthropic tokens, `password=` / `psk=` / `secret=` values, a stored sudo password: no hits in these files, in either rover's whole git history, or in the uploaded byte archives (after the exclusions above). The only remaining matches are code variable names and library test vectors (`ecdsa`, `espsecure`).
 - The Wi-Fi template's passphrase is a placeholder.
