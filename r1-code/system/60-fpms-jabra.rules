@@ -1,0 +1,2 @@
+# 2026-11-20 FPMS: the Jabra SPEAK 410 call buttons - the speaker service (user ubuntu, group plugdev) claims its HID interface
+SUBSYSTEM=="usb", ATTR{idVendor}=="0b0e", ATTR{idProduct}=="0412", MODE="0664", GROUP="plugdev"

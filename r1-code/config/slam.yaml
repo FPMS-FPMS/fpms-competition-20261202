@@ -1,0 +1,110 @@
+# slam_toolbox for Rover 1, tuned for a small indoor arena inside a room.
+#
+# WHY THIS REPLACES THE HAND-ROLLED THREE-MARKER SOLVER
+# The markers are only all visible from near the start box, so a solver that
+# needs exactly three of them is blind over most of the arena. But ~80% of
+# every scan is the ROOM - walls, furniture, door frames - which is stable,
+# always in view, and exactly what scan matching is built for. Those returns
+# were being discarded as clutter.
+#
+# It also removes the dependence on the board's yaw, which is sign-inverted and
+# reads 0.59 of real rotation. slam_toolbox takes heading from scan matching,
+# so a bad IMU can no longer rotate the estimate.
+slam_toolbox:
+  ros__parameters:
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    # HuberLoss, not None. With no robust loss a single bad scan match drags
+    # the whole solution instead of being down-weighted, and in this arena bad
+    # matches are guaranteed: most of the mat looks like the rest of it.
+    ceres_loss_function: HuberLoss
+
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link
+    scan_topic: /scan_fixed
+    mode: mapping
+
+    debug_logging: false
+    throttle_scans: 1
+    transform_publish_period: 0.02
+    map_update_interval: 1.0
+    # 2 cm cells: the arena is ~1.1 x 1.2 m, so the default 5 cm would smear
+    # the whole working area into about 24 x 24 pixels.
+    resolution: 0.02
+    # The room is the useful structure; 8 m reaches its walls without dragging
+    # in noisy long returns near the 12 m limit.
+    max_laser_range: 8.0
+    minimum_time_interval: 0.2
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    enable_interactive_mode: true
+
+    use_scan_matching: true
+    use_scan_barycenter: true
+    # This rover crawls at roughly 80 mm/s, so the defaults (0.5 m / 0.5 rad)
+    # would add a node only every six seconds of driving and leave the pose
+    # running on dead reckoning in between.
+    # 2 cm and 0.57 deg added a pose-graph node every 2 cm of travel - about
+    # 75 nodes across a single 1.5 m drive to M1. With
+    # loop_match_minimum_chain_size 10 that means loop closure starts being
+    # attempted a few centimetres into every run and never stops, over a graph
+    # of near-duplicate nodes. 5 cm / 2.9 deg still gives ~30 nodes on that
+    # drive, which is plenty of structure, without feeding the closure search
+    # a haystack of identical poses.
+    minimum_travel_distance: 0.05
+    minimum_travel_heading: 0.05
+    scan_buffer_size: 20
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    loop_search_maximum_distance: 3.0
+    # LOOP CLOSURE IS OFF, AND THIS IS THE FIX FOR THE JUMPING POSE.
+    #
+    # MEASURED 2026-10-15: with the rover STATIONARY, its reported position
+    # moved from (335,494) to (423,590) - 125 mm - with a spread of 0.0 mm
+    # across 185 samples. A 0.0 mm spread with a 125 mm step is not sensor
+    # noise, it is a RE-OPTIMISATION: loop closure matched the current scan
+    # against an older pose-graph node, decided the graph was wrong, and
+    # rigidly corrected every pose in it - which moves map->odom under the
+    # rover's feet. The same thing mid-drive made a leg asked for 80 mm travel
+    # 1119 mm, because the leg measured its progress against a pose that was
+    # stale and then teleported.
+    #
+    # Loop closure exists to fix accumulated drift when a robot RETURNS to
+    # somewhere it has been after a long excursion. This arena is 1.3 x 1.95 m,
+    # the whole of it is in view from almost everywhere in it, and the rover
+    # never leaves it - so there is no accumulated drift to correct, and
+    # loop_search_space_dimension 8.0 was searching a space six times the size
+    # of the entire mat. Every "loop" it found was a false match between two
+    # places that merely look alike, which here is all of them.
+    #
+    # Scan matching (use_scan_matching) is what actually produces the pose and
+    # is untouched: it stays closed on the room, which is what made it repeat
+    # to 0.0 mm / 0.15 deg in the first place. Only the graph-wide corrections
+    # go away.
+    do_loop_closing: false
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
+    fine_search_angle_offset: 0.00349
+    coarse_search_angle_offset: 0.349
+    coarse_angle_resolution: 0.0349
+    minimum_angle_penalty: 0.9
+    minimum_distance_penalty: 0.5
+    use_response_expansion: true

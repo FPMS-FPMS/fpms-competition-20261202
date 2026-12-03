@@ -1,0 +1,40 @@
+#!/bin/bash
+# FPMS Rover 1 IDLE / SLEEP (operator 2026-11-22): everything that draws power and is not needed to wake it, OFF.
+#   depth camera: colour + depth streams + laser OFF (its own switches - the camera service is NEVER restarted)
+#   thermal camera: its node stopped (it reads frames non-stop)       LiDAR: its USB port powered OFF (hub 5-1 port 3)
+#   pump board: firmware stopped, pump pins LOW, radio OFF, 80 MHz   CPU: powersave       wheels zeroed, arm at rest
+# Wi-Fi, the motor board and the ROS core stay up so fpms-wake (or a reboot) brings it all back. Battery -> voltage.log
+D=~/fpms-idle; mkdir -p $D; cd $D
+source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=21 FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml
+set -u                       # after the ROS setup (it reads unset variables itself)
+say() { echo "$(date +%T) $*" | tee -a $D/sleep.log; }
+if pgrep -f "m3_pursuit|m3-pursuit|water_refill_r1|checked_turn|drive_bowl|back_out" >/dev/null; then say "a drive is running - NOT sleeping"; exit 1; fi
+[ -f $D/SLEEPING ] && { say "already sleeping"; exit 0; }
+for i in 1 2 3; do timeout 4 ros2 topic pub --once /fpms/spin std_msgs/msg/Int32 "{data: 0}" >/dev/null 2>&1; done
+timeout 4 ros2 topic pub --once /fpms/motor_pwm std_msgs/msg/Int32MultiArray "{data: [0,0,0,0]}" >/dev/null 2>&1
+timeout 4 ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}" >/dev/null 2>&1
+timeout 4 ros2 topic pub --once /servo_s4 std_msgs/msg/Int32 "{data: 15}" >/dev/null 2>&1; say "wheels zeroed, arm at rest (15)"
+for s in /camera/toggle_color /camera/toggle_depth /camera/set_laser_enable; do
+  r=$(timeout 10 ros2 service call $s std_srvs/srv/SetBool "{data: false}" 2>&1 | grep -oE "success=(True|False)"); say "depth camera $s off: ${r:-no answer}"; done
+pkill -INT -f "lib/fpms_rover1/thermal_node" && say "thermal camera node stopped" || say "thermal node was not running"
+sudo -n systemctl stop fpms-lidar-watchdog; say "LiDAR watchdog stopped"
+sudo -n uhubctl -l 5-1 -p 3 -a off >/dev/null 2>&1; sleep 2
+st=$(sudo -n uhubctl -l 5-1 2>&1)
+if ! echo "$st" | grep -qE "Port 2: .*connect" || ! echo "$st" | grep -qE "Port 4: .*connect"; then
+  sudo -n uhubctl -l 5-1 -p 3 -a on >/dev/null 2>&1; say "ABORT: cutting the LiDAR port touched the motor board or the camera - port 3 back ON"; exit 2; fi
+echo "$st" | grep -qE "Port 3: 0000" && say "LiDAR USB power OFF (motor board + depth camera still connected)" || say "LiDAR port: $(echo "$st" | grep 'Port 3')"
+sudo -n systemctl stop fpms-esp-alert; sleep 1
+setsid nohup python3 -u $D/esp_idle.py /dev/ttyACM0 > $D/esp_idle.log 2>&1 < /dev/null &
+for i in $(seq 1 15); do grep -q "IDLE pins" $D/esp_idle.log 2>/dev/null && break; sleep 1; done
+grep -q "IDLE pins 0 0 0 radio False MHz 80" $D/esp_idle.log && say "pump board idle: pump pins LOW, radio OFF, 80 MHz" || say "pump board: $(tail -c 200 $D/esp_idle.log | tr '\n' ' ')"
+for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p $(cat $p/scaling_governor)" >> $D/governors.saved; echo powersave | sudo -n tee $p/scaling_governor >/dev/null; done
+say "CPU governors -> powersave ($(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | sort | uniq -c | tr -s ' ' | tr '\n' ' '))"
+# processes that only wait for camera / LiDAR data: PAUSED (SIGSTOP = 0 CPU, state kept), never restarted; fpms-wake resumes
+# 2026-11-22: depth_preview is ENDED, not paused - 35 min paused, it came back with NO camera subscription (color_hz 0) and
+# M3 refused "no camera frames". Its launch respawns it in 5 s; the camera DRIVER is never touched.
+for pid in $(pgrep -f "^python3 /home/ubuntu/ros2_ws/src/fpms_rover1/scripts/depth_preview.py"); do kill -TERM $pid; done
+# 2026-11-22 18:2x: NOTHING is paused any more. SIGSTOP of odom_node + fpms_pose_r1 for 35 min left them running but deaf (the
+# pose heading froze at the start value) - the next M3 steered blind into the lake.
+say "depth preview ended (respawns fresh); nothing paused"
+setsid nohup python3 -u $D/volt_log.py > /dev/null 2>&1 < /dev/null &
+date +%s > $D/SLEEPING; say "SLEEPING - wake with: ~/fpms-wake"

@@ -1,0 +1,5 @@
+{"saved": "2026-11-22", "operator": "Perfect. That's one perfect water refill. Save it NOW",
+ "turn_spin_speed": 50, "turn_to_water_true_deg": -78.2, "turn_to_water_imu_cmds": [-72.0, -7.2], "turn_to_water_imu_total": -76.2,
+ "arm_measure": 60, "bowl_face_mm": 317, "bowl_side_mm": -75, "approach_stop_face_mm": 230, "approach_encoder_cap_mm": 60, "approach_moved_mm": 100,
+ "arm_down": 0, "pump": "REFILL 1000", "back_out_asked_mm": 88, "back_out_moved_mm": 135, "turn_back": "to IMU 0 at spin 50",
+ "end_true_deg_from_square": -2.7}

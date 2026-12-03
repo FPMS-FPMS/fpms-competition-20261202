@@ -1,0 +1,83 @@
+{
+ "sensor": "red water-level sensor on R1ESP GPIO14 (ADC 0-65535, 3.3 V), inside the 100 ml tank",
+ "empty_raw": 5539,
+ "empty_spread": [
+  5493,
+  5660
+ ],
+ "empty_recorded": "2026-11-03 11:21:36",
+ "empty_note": "operator: tank basically empty; 20 readings over 20 s",
+ "refill_below_raw": 2500,
+ "refill_below_note": "v4 scale: empty 1240 (pulsed). Provisional until a FULL reading on the v4 scale is taken.",
+ "full_raw_seen": 65535,
+ "full_note": "2026-11-02: tank full read 65535 = sensor saturated (top of the range is clipped)",
+ "refilled_raw": 32133,
+ "refilled_recorded": "2026-11-03 11:43:26",
+ "refilled_note": "operator: filled (2026-11-03); below the 65535 seen full on 11-02 - level or sensor position differs",
+ "v4_pulsed": {
+  "note": "2026-11-03: firmware v4 powers the sensor only to read (GPIO 15 VCC, 10 ms settle). Readings are on a NEW scale - the v3 values above were measured powered all the time (and the sensor then corroded: 64,678 = full while EMPTY).",
+  "empty_raw": 1240,
+  "empty_spread": [
+   1217,
+   1261
+  ],
+  "recorded": "2026-11-03 21:23:37",
+  "full_raw": null
+ },
+ "gpio21_pulsed": {
+  "wiring": "S -> GPIO 14, - -> GND, + -> GPIO 21 (powered only to read, firmware v4)",
+  "empty_raw": 714,
+  "empty_readings": [
+   685,
+   709,
+   728,
+   719
+  ],
+  "empty_spread": [
+   640,
+   880
+  ],
+  "empty_recorded": "2026-11-04 23:40:16",
+  "empty_note": "operator: tank empty after two 4 s sprays (raw went ~773 -> ~710 and drifted +-50 between readings - weak response)",
+  "full_raw": null,
+  "points": [
+   {
+    "pct": 0,
+    "raw": 714,
+    "recorded": "2026-11-04 23:40:16",
+    "how": "sprayed until empty"
+   },
+   {
+    "pct": 70,
+    "raw": 1446.5,
+    "readings": [
+     1359,
+     1510,
+     1430,
+     1463,
+     1193,
+     1493
+    ],
+    "recorded": "2026-11-05 21:17:39",
+    "how": "operator looked: 70 % after the 16:11 auto-refill"
+   }
+  ],
+  "rejected_points": [
+   {
+    "pct": 7,
+    "raw": 1535.5,
+    "readings": [
+     1552,
+     1451,
+     1555,
+     1533,
+     1487,
+     1538
+    ],
+    "recorded": "2026-11-05 21:01:09",
+    "how": "operator: the tank IS at 7 %",
+    "why": "2026-11-05 16:2x: the tank read ~1450 at 70 % (operator) too - contradicts"
+   }
+  ]
+ }
+}

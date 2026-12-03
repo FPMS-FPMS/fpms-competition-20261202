@@ -1,0 +1,25 @@
+{
+  "source": "rover_home_pose_operator_heading",
+  "laser_yaw_deg": 6.085,
+  "home_arena": [
+    223.0,
+    316.0
+  ],
+  "home_heading_deg": 90.0,
+  "heading_is_measured": false,
+  "map_pose": [
+    223.0,
+    316.0,
+    90.0
+  ],
+  "dx_mm": -8.467187143423871e-06,
+  "dy_mm": 5.975262013180327e-06,
+  "theta_deg": -1.53523447058107e-06,
+  "arena_mm": [
+    1300.0,
+    1950.0
+  ],
+  "margin_mm": 120.0,
+  "free_m2": 3.41,
+  "at": "2026-11-18 21:49:50"
+}

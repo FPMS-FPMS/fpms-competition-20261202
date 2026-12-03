@@ -1,0 +1,16 @@
+[Unit]
+Description=FPMS Rover 1 LiDAR watchdog - restarts the D500 driver (d500_vendor) when /scan goes silent
+After=fpms-ros-rover1.service
+Wants=fpms-ros-rover1.service
+
+[Service]
+User=ubuntu
+Environment=ROS_DOMAIN_ID=21
+Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash && exec python3 -u /home/ubuntu/ros2_ws/src/fpms_rover1/scripts/lidar_watchdog.py'
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

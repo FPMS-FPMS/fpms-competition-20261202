@@ -1,0 +1,8 @@
+[Unit]
+Description=FPMS: return to FPMS_Net after a wifi fallback
+After=netplan-wpa-wlan0.service
+Wants=netplan-wpa-wlan0.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fpms-wifi-prefer

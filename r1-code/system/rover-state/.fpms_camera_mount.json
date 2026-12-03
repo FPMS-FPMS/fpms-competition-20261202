@@ -1,0 +1,10 @@
+{
+ "height_mm": 241.0,
+ "pitch_down_deg": 2.9,
+ "roll_deg": 0.1,
+ "measured": "2026-11-04 on HOME after the operator raised the Orbbec: carpet plane fit, 72% of 6000 lower-view depth points within 12 mm",
+ "lens_fwd_mm": 3.0,
+ "lens_left_mm": 24.0,
+ "yaw_left_deg": 9.6,
+ "extrinsics_measured": "2026-11-04 on HOME: ICP of camera height-slices (130-280/100-220/180-320 mm) onto the D500 scan: yaw 9.46/9.94/9.85 deg LEFT, lens +2..+4 mm ahead, +20..+26 mm left, median miss 4.6-7.1 mm; box bearing in both sensors: 9.3 deg LEFT. Body frame = raw scan angle + LASER_YAW 6.0848, as m3_pursuit"
+}

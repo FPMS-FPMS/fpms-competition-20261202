@@ -1,0 +1,13 @@
+[Unit]
+Description=FPMS: react instantly to wifi changes and stay on FPMS_Net
+After=netplan-wpa-wlan0.service
+Wants=netplan-wpa-wlan0.service
+
+[Service]
+# wpa_cli in action mode stays resident and calls the script on every event.
+ExecStart=/sbin/wpa_cli -i wlan0 -a /usr/local/sbin/fpms-wifi-event
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

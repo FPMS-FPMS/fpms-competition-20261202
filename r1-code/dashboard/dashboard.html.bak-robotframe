@@ -1,0 +1,349 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPMS Rover 1</title>
+<!--
+  FPMS ROVER 1 DASHBOARD. Ported from Rover 2's fpms_brain/dashboard.html
+  2026-10-19, keeping the parts that were expensive to learn:
+
+  * RAW ROSBRIDGE JSON OVER A PLAIN WEBSOCKET. No roslibjs, no CDN. Rover 2's
+    note and Rover 1's own memory both record the roslib install trap; a page
+    that needs a library from the internet does not work at a venue.
+
+  * ROS 2 ROSBRIDGE NEVER SENDS `status` FRAMES. Protocol.log() writes to the
+    node logger and never to the socket, so a rejected subscribe, an
+    unresolvable message type or a malformed message is TOTAL SILENCE that
+    looks exactly like a dead topic. Therefore: /rosout IS SUBSCRIBED to
+    surface those errors, and EVERY feed has a staleness watchdog. Do not wait
+    for an error that cannot come.
+
+  * STOP IS A TOPIC, NEVER ONLY A SERVICE. Rover 2's rule, kept verbatim:
+    "a panic button that can be 'busy' is not a panic button." The button
+    publishes Empty on /fpms/stop FIRST, then calls /fpms/svc/stop as a
+    belt-and-braces second path.
+
+  * COMMANDS THAT CAN REFUSE GO THROUGH SERVICES. A published Empty is
+    fire-and-forget: the UI cannot tell "accepted" from "rosbridge dropped it"
+    from "the node is dead". Trigger answers, so "a mission is already
+    running" reaches the operator instead of looking like a dead button.
+
+  * SERVICE FAILURE RETURNS A STRING, NOT AN OBJECT. call_service.py puts the
+    exception text in `values`, so it cannot be dereferenced blindly.
+
+  All scalars come from dash_facts.py, which publishes Rover 1's state as flat
+  /fpms/mission/* values. Health is a PUBLISHED FACT, not inferred from
+  whether messages happen to be arriving.
+-->
+<style>
+  :root{--bg:#0b1220;--panel:#111c2e;--line:#1e3350;--ink:#dbe7f5;--dim:#7d93ad;
+        --ok:#3ddc84;--warn:#ffbf3f;--bad:#ff5470;--acc:#4aa8ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:13px/1.45 ui-monospace,Consolas,Menlo,monospace}
+  header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;
+         background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{font-size:14px;margin:0;letter-spacing:.06em}
+  h2{font-size:12px;margin:0 0 8px;color:var(--dim);letter-spacing:.05em;
+     text-transform:uppercase}
+  .pill{padding:3px 9px;border-radius:999px;border:1px solid var(--line);
+        background:#0d1728;font-size:11px;white-space:nowrap}
+  .ok{color:var(--ok);border-color:#1c5c3a}
+  .bad{color:var(--bad);border-color:#5c1c2c}
+  .warn{color:var(--warn);border-color:#5c471c}
+  main{display:grid;grid-template-columns:minmax(300px,1fr) 340px;gap:12px;padding:12px}
+  @media(max-width:880px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+        padding:10px 12px;min-width:0}
+  canvas{width:100%;height:auto;display:block;background:#07101c;
+         border:1px solid var(--line);border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  td{padding:3px 0;border-bottom:1px solid #16263c}
+  td:first-child{color:var(--dim)}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  button{font:inherit;padding:8px 10px;margin:3px 3px 0 0;border-radius:8px;
+         border:1px solid var(--line);background:#16263c;color:var(--ink);
+         cursor:pointer}
+  button:hover{border-color:var(--acc)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  #b_stop{background:#3a1020;border-color:#7a2038;color:#ffd9e1;font-weight:bold}
+  #log{height:150px;overflow:auto;background:#07101c;border:1px solid var(--line);
+       border-radius:8px;padding:6px 8px;font-size:11px;white-space:pre-wrap}
+  .sub{color:var(--dim);font-size:11px;margin-top:6px}
+</style>
+
+<header>
+  <h1>FPMS &middot; ROVER 1</h1>
+  <span id="s_ws"    class="pill warn">rosbridge: connecting</span>
+  <span id="s_lidar" class="pill warn">lidar: ?</span>
+  <span id="s_pose"  class="pill warn">pose: ?</span>
+  <span id="s_link"  class="pill warn">link: ?</span>
+  <span id="s_batt"  class="pill warn">batt: ?</span>
+  <span id="s_phase" class="pill">&mdash;</span>
+</header>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>LiDAR &middot; robot frame (up = forward)</h2>
+      <canvas id="cv" width="640" height="640"></canvas>
+      <div class="sub" id="scaninfo">waiting for /scan_fixed</div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Telemetry</h2>
+      <table id="tbl"></table>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2>Safety</h2>
+      <button id="b_stop">STOP</button>
+      <div class="sub">Publishes <code>/fpms/stop</code> first, then calls
+        <code>/fpms/svc/stop</code>. A panic button that can be busy is not a
+        panic button.</div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2>Mission</h2>
+      <button id="b_plan">PLAN M3 (dry run)</button>
+      <button id="b_run" disabled>RUN M3</button>
+      <div class="sub" id="m_state">RUN is locked until a dry run reports it
+        reaches M3. Roughly one scan in four refuses on clearance - re-plan and
+        it passes.</div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+function pill(el, txt, cls){ el.textContent = txt; el.className = "pill " + (cls||""); }
+function log(s){
+  var d = $("log");
+  d.textContent += "[" + new Date().toLocaleTimeString() + "] " + s + "\n";
+  d.scrollTop = d.scrollHeight;
+}
+
+// ------------------------------------------------------------ state
+var V = {};                 // topic -> {v, t}
+var seq = 0, pending = {};
+var ws = null, wsReady = false;
+var planOK = false;
+
+// Every feed gets a watchdog because rosbridge cannot tell us it failed.
+var SUBS = [
+  ["/fpms/mission/x_mm",        "std_msgs/msg/Float32",  200],
+  ["/fpms/mission/y_mm",        "std_msgs/msg/Float32",  200],
+  ["/fpms/mission/heading_deg", "std_msgs/msg/Float32",  200],
+  ["/fpms/mission/home_mm",     "std_msgs/msg/Float32",  200],
+  ["/fpms/mission/front_mm",    "std_msgs/msg/Float32",  200],
+  ["/fpms/mission/batt_v",      "std_msgs/msg/Float32",  500],
+  ["/fpms/mission/pose_score",  "std_msgs/msg/Float32",  500],
+  ["/fpms/mission/pose_std_mm", "std_msgs/msg/Float32",  500],
+  ["/fpms/mission/lidar_hz",    "std_msgs/msg/Float32",  500],
+  ["/fpms/mission/lidar_ok",    "std_msgs/msg/Bool",     500],
+  ["/fpms/mission/pose_ok",     "std_msgs/msg/Bool",     500],
+  ["/fpms/mission/link_ok",     "std_msgs/msg/Bool",     500],
+  ["/fpms/mission/state",       "std_msgs/msg/String",   500],
+  ["/fpms/mission/phase",       "std_msgs/msg/String",   500],
+  ["/scan_fixed",               "sensor_msgs/msg/LaserScan", 200],
+  ["/rosout",                   "rcl_interfaces/msg/Log",    500]
+];
+
+function wsURL(){ return "ws://" + (location.hostname || "127.0.0.1") + ":9090"; }
+function send(o){
+  if (!ws || ws.readyState !== 1) return false;
+  ws.send(JSON.stringify(o)); return true;
+}
+function connect(){
+  pill($("s_ws"), "rosbridge: connecting", "warn");
+  ws = new WebSocket(wsURL());
+  ws.onopen = function(){
+    wsReady = true;
+    pill($("s_ws"), "rosbridge: connected", "ok");
+    log("rosbridge connected at " + wsURL());
+    SUBS.forEach(function(t){
+      send({op:"subscribe", topic:t[0], type:t[1], throttle_rate:t[2],
+            queue_length:1});
+    });
+    // The publish path is advertised once. Only /fpms/stop is allowed by the
+    // whitelist; anything else is silently dropped, by design.
+    send({op:"advertise", topic:"/fpms/stop", type:"std_msgs/msg/Empty"});
+  };
+  ws.onclose = function(){
+    wsReady = false; pill($("s_ws"), "rosbridge: lost", "bad");
+    setTimeout(connect, 1500);
+  };
+  ws.onerror = function(){};
+  ws.onmessage = function(ev){
+    var m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (m.op === "publish") onMsg(m.topic, m.msg);
+    else if (m.op === "service_response") onSvc(m);
+    // NB: no `status` frames ever arrive. See the header comment.
+  };
+}
+
+// services are the command path that can answer
+function callService(name, type, args, label){
+  var id = "c" + (++seq);
+  pending[id] = label || name;
+  if (!send({op:"call_service", service:name, type:type, args:args||{}, id:id})){
+    log("cannot call " + name + ": rosbridge not connected");
+    delete pending[id]; return false;
+  }
+  log("-> " + (label || name));
+  return true;
+}
+function onSvc(m){
+  var label = pending[m.id] || m.service; delete pending[m.id];
+  // values is an object on success but a STRING on failure - call_service.py
+  // puts the exception text there - so it cannot be dereferenced blindly.
+  var v = m.values, detail = "";
+  if (typeof v === "string") detail = " - " + v;
+  else if (v && v.message) detail = " - " + v.message;
+  var okFlag = (m.result !== false) && !(v && v.success === false);
+  log("<- " + label + ": " + (okFlag ? "OK" : "FAILED") + detail);
+  if (label === "PLAN M3"){
+    planOK = okFlag && /reach|safely/i.test(detail);
+    $("b_run").disabled = !planOK;
+    $("m_state").textContent = planOK
+      ? "dry run says it reaches M3 - RUN is unlocked"
+      : "dry run did NOT clear - re-plan (about 1 scan in 4 refuses)";
+  }
+}
+
+// ------------------------------------------------------------ incoming
+var scan = null;
+function onMsg(topic, msg){
+  if (topic === "/rosout"){
+    // THE WHOLE REASON THIS IS SUBSCRIBED: rosbridge's own errors arrive here
+    // and nowhere else.
+    if (msg && msg.level >= 40 && /rosbridge|subscribe|service/i.test(msg.name || ""))
+      log("rosout: " + msg.name + ": " + msg.msg);
+    return;
+  }
+  if (topic === "/scan_fixed"){ scan = msg; V[topic] = {v:1, t:Date.now()}; return; }
+  V[topic] = {v: (msg && "data" in msg) ? msg.data : msg, t: Date.now()};
+}
+function fresh(topic, ms){
+  var e = V[topic];
+  return (e && (Date.now() - e.t) < (ms || 2000)) ? e.v : null;
+}
+function num(topic, dp){
+  var v = fresh(topic);
+  if (v === null || v === undefined || (typeof v === "number" && !isFinite(v)))
+    return "&mdash;";
+  return (typeof v === "number") ? v.toFixed(dp === undefined ? 0 : dp) : String(v);
+}
+
+// ------------------------------------------------------------ render
+function draw(){
+  var c = $("cv"), g = c.getContext("2d");
+  var W = c.width, H = c.height, cx = W/2, cy = H/2;
+  g.fillStyle = "#07101c"; g.fillRect(0,0,W,H);
+  var MAXMM = 3000, sc = (Math.min(W,H)/2 - 10) / MAXMM;
+  g.strokeStyle = "#16263c"; g.lineWidth = 1;
+  for (var r = 500; r <= MAXMM; r += 500){
+    g.beginPath(); g.arc(cx, cy, r*sc, 0, 6.2832); g.stroke();
+  }
+  g.beginPath(); g.moveTo(cx,0); g.lineTo(cx,H); g.moveTo(0,cy); g.lineTo(W,cy);
+  g.stroke();
+  if (!scan){ return; }
+  var n = scan.ranges.length;
+  g.fillStyle = "#4aa8ff";
+  for (var i = 0; i < n; i++){
+    var rr = scan.ranges[i];
+    if (rr === null || !isFinite(rr) || rr <= 0) continue;
+    if (rr >= scan.range_max) continue;
+    // scan angle 0 is forward; screen up is forward, so x = sin, y = -cos
+    var a = scan.angle_min + i * scan.angle_increment;
+    var mm = rr * 1000.0;
+    var x = cx + Math.sin(a) * mm * sc;
+    var y = cy - Math.cos(a) * mm * sc;
+    g.fillRect(x-1.2, y-1.2, 2.4, 2.4);
+  }
+  // the body, to scale: 290 wide, 320 long, scanner 40mm aft of centre
+  g.strokeStyle = "#3ddc84";
+  g.strokeRect(cx - 145*sc, cy - 200*sc, 290*sc, 320*sc);
+}
+
+function tick(){
+  var lok = fresh("/fpms/mission/lidar_ok", 3000);
+  var pok = fresh("/fpms/mission/pose_ok", 3000);
+  var lnk = fresh("/fpms/mission/link_ok", 3000);
+  var hz  = fresh("/fpms/mission/lidar_hz", 3000);
+  var sc  = fresh("/fpms/mission/pose_score", 3000);
+  var bv  = fresh("/fpms/mission/batt_v", 5000);
+
+  pill($("s_lidar"), "lidar: " + (lok === null ? "no data"
+        : (lok ? ((hz||0).toFixed(1) + " Hz") : "UNHEALTHY")),
+       lok === null ? "warn" : (lok ? "ok" : "bad"));
+  pill($("s_pose"), "pose: " + (pok === null ? "no data"
+        : (pok ? ("ok " + (sc===null?"":sc.toFixed(2))) : "NOT OK")),
+       pok === null ? "warn" : (pok ? "ok" : "bad"));
+  pill($("s_link"), "link: " + (lnk === null ? "no data" : (lnk ? "up" : "down")),
+       lnk === null ? "warn" : (lnk ? "ok" : "warn"));
+  pill($("s_batt"), "batt: " + (bv === null ? "?" : bv.toFixed(1) + " V"),
+       bv === null ? "warn" : (bv < 10.5 ? "bad" : (bv < 11.2 ? "warn" : "ok")));
+  var ph = fresh("/fpms/mission/phase", 4000);
+  $("s_phase").textContent = ph === null ? "—" : ph;
+
+  $("tbl").innerHTML = [
+    ["x (mm)",            num("/fpms/mission/x_mm", 0)],
+    ["y (mm)",            num("/fpms/mission/y_mm", 0)],
+    ["heading (deg)",     num("/fpms/mission/heading_deg", 1)],
+    ["from HOME (mm)",    num("/fpms/mission/home_mm", 0)],
+    ["dead ahead (mm)",   num("/fpms/mission/front_mm", 0)],
+    ["pose score",        num("/fpms/mission/pose_score", 3)],
+    ["pose sigma (mm)",   num("/fpms/mission/pose_std_mm", 1)],
+    ["lidar (Hz)",        num("/fpms/mission/lidar_hz", 2)],
+    ["battery (V)",       num("/fpms/mission/batt_v", 2)],
+    ["state",             num("/fpms/mission/state")]
+  ].map(function(r){ return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>"; }).join("");
+
+  var s = fresh("/scan_fixed", 2000);
+  $("scaninfo").textContent = s === null
+    ? "no /scan_fixed for 2 s - the scan is STALE, not clear"
+    : (scan ? (scan.ranges.length + " bins, range_max " +
+               scan.range_max.toFixed(1) + " m") : "");
+  draw();
+}
+
+// ------------------------------------------------------------ buttons
+$("b_stop").onclick = function(){
+  // TOPIC FIRST. "A panic button that can be 'busy' is not a panic button."
+  log("STOP");
+  send({op:"publish", topic:"/fpms/stop", msg:{}});
+  callService("/fpms/svc/stop", "std_srvs/srv/Trigger", {}, "STOP (service)");
+};
+$("b_plan").onclick = function(){
+  planOK = false; $("b_run").disabled = true;
+  $("m_state").textContent = "dry run in progress - drives nothing…";
+  fetch("/api/plan", {method:"POST"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      var t = (j.text || "").trim();
+      log("plan: " + (j.ok ? "reaches M3" : "did NOT clear"));
+      t.split("\n").slice(-14).forEach(function(l){ if (l.trim()) log("  " + l); });
+      planOK = !!j.ok;
+      $("b_run").disabled = !planOK;
+      $("m_state").textContent = planOK
+        ? "dry run says it reaches M3 - RUN is unlocked"
+        : "dry run did NOT clear - re-plan (about 1 scan in 4 refuses)";
+    })
+    .catch(function(e){ log("plan failed: " + e); });
+};
+$("b_run").onclick = function(){
+  if (!planOK){ log("refusing RUN: no passing dry run"); return; }
+  callService("/fpms/svc/run_m3", "std_srvs/srv/Trigger", {}, "RUN M3");
+};
+
+connect();
+setInterval(tick, 400);
+log("page up. waiting for rosbridge.");
+</script>

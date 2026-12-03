@@ -1,0 +1,11 @@
+{
+ "measured": "2026-10-17 23:14",
+ "v": 0.4,
+ "arc_s": 0.6,
+ "ang_full_scale_drive_old": 0.854,
+ "ratios": [
+  0.207
+ ],
+ "mean_ratio": 0.207,
+ "ang_full_scale_drive_new": 0.177
+}

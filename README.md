@@ -6,7 +6,7 @@ This private repo is the GitHub copy of that version. The exact byte-for-byte ar
 
 ## The run that froze it (all from the zone sensors, EST)
 - **20:50:27:** Rover 2 started M2 from the sensor (zone 2's every-5-min repeat).
-- **20:51:07:** a zone 1 alert went to Rover 1 (#70). It ran M1 and sprayed, then took the fast HOME (~25 s), ending 22 mm from HOME.
+- **20:51:07:** a zone 1 alert went to Rover 1 (#70). It ran M1 and sprayed, then took the fast HOME (25.2 s, was 36.3 s), ending 22 mm from HOME. #71: HOME ~29 s, 15 mm.
 - **20:51:37:** Cortex handed zone 1 to Rover 2, 3 s after Rover 1's spray.
   - Rover 2 ran M1: SPRAY 3000 ms at 20.1 s, `M1 DONE: sprayed True`, back at its start 20 mm / +0.1 deg (33 mm from HOME), 42 s, rc 0.
 
@@ -17,8 +17,9 @@ This private repo is the GitHub copy of that version. The exact byte-for-byte ar
 | `cortex/SHA256SUMS-live-tree.txt` | sha256 of EVERY file in the live Cortex tree (423 files, backups included) | |
 | `hub/` | `rover` CLI and Cortex launchers (`bin/`), `/usr/local/lib/fpms/*.py`, the `fpms-cortex-backend` user unit | fpmspc |
 | `r2-code/` | Rover 2's tracked files at tag `COMPETITION-20261202` (= 24fd419) | Rover 2, git root `/home/ubuntu` |
-| `r1-code/` | Rover 1's code at its competition tag (added by WORKING R1's save) | Rover 1 |
-| Release `COMPETITION-20261202` | `r2-COMPETITION-20261202.bundle` = Rover 2's whole git history (582 commits, all refs) | |
+| `r1-code/` | Rover 1's tracked files at tag `COMPETITION-20261202` (= `R1-COMPETITION-20261202` = bea1ebf, branch live-avoid) | Rover 1 |
+| `r1-meta/` | WORKING R1's save README + sha256 of every file in Rover 1's two byte archives | |
+| Release `COMPETITION-20261202` | `r2-COMPETITION-20261202.bundle` = Rover 2's whole git history (582 commits, all refs); `fpms_rover1-COMPETITION-20261202.bundle` = Rover 1's (446 commits); Rover 1 byte archives `rover1-home-...tar.gz` (400 MB, no .ssh / bash history / bags) + `rover1-system-...tar.gz` | |
 
 Key live files (md5, first 8):
 
@@ -48,6 +49,7 @@ Key live files (md5, first 8):
   1. `tar -xzf hub-cortex-bytes-COMPETITION-20261202.tar.gz -C /` (as root, from the fpmspc save folder), or copy `cortex/` over `/usr/local/lib/fpms/cortex/`.
   2. `systemctl --user restart fpms-cortex-backend`.
   3. Check with `sha256sum -c` against `cortex/SHA256SUMS-live-tree.txt` (run inside the cortex folder).
+- **Rover 1:** see `r1-meta/README-r1-save.md` (restore = `git checkout COMPETITION-20261202` on Rover 1, or clone the bundle).
 - **Rover 2 code:** on Rover 2, `git checkout COMPETITION-20261202 -- <file>`. From scratch: `git clone r2-COMPETITION-20261202.bundle`.
 - **Rover 2 byte-for-byte** (home without bags/toolchains, `/etc/systemd/system/fpms*`, `/usr/local/bin`, `/usr/local/sbin`): `r2-bytes-COMPETITION-20261202.tar.gz` on fpmspc.
 

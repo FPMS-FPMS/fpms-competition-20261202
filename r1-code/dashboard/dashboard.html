@@ -1,0 +1,368 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPMS Rover 1 Arena</title>
+<!--
+  FPMS ROVER 1 - ARENA-FRAME MAP.
+
+  THE MAP IS FIXED. THE ROVER MOVES ON IT.
+  Every LiDAR return and every obstacle is drawn in ARENA MILLIMETRES, so a
+  wall stays where the wall is while the rover icon travels across it. The
+  earlier version of this page drew the scan in the ROBOT frame, which makes
+  the whole world sweep around a stationary rover - the opposite of what an
+  operator needs to see, and it makes a pose error invisible because
+  everything moves together.
+
+  THE PROJECTION IS COPIED FROM THE PLANNER, LINE FOR LINE. m3_pursuit's
+  obstacles() does:
+
+      a  = sc.angle_min + k*sc.angle_increment + radians(LASER_YAW)
+      th = radians(pose_heading) + a
+      xx = pose_x + mm*cos(th)
+      yy = pose_y + mm*sin(th)
+
+  with LASER_YAW = 6.0848 deg, because the D500 is mounted askew. Rover 1 has
+  already paid for getting this wrong in one consumer and not the other -
+  "LiDAR is mounted ASKEW +6.085 deg off the forward axis; TF knew, the
+  dashboard did not". If the page and the planner disagree about a bearing,
+  the page lies in a way that looks like a pose fault. So this uses the
+  planner's numbers, not its own.
+
+  Scalars come from dash_facts.py. /scan_fixed is the SAME cleaned scan the
+  planner and localiser read (500 constant bins, 170 mm floor, self-returns
+  already inf) - one source of truth, after the planner was found reading raw
+  /scan with its own looser floor.
+-->
+<style>
+  :root{--bg:#0b1220;--panel:#111c2e;--line:#1e3350;--ink:#dbe7f5;--dim:#7d93ad;
+        --ok:#3ddc84;--warn:#ffbf3f;--bad:#ff5470;--acc:#4aa8ff;--hit:#6fd3ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:13px/1.45 ui-monospace,Consolas,Menlo,monospace}
+  header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 13px;
+         background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{font-size:14px;margin:0;letter-spacing:.06em}
+  h2{font-size:11px;margin:0 0 7px;color:var(--dim);letter-spacing:.05em;
+     text-transform:uppercase}
+  .pill{padding:3px 9px;border-radius:999px;border:1px solid var(--line);
+        background:#0d1728;font-size:11px;white-space:nowrap}
+  .ok{color:var(--ok);border-color:#1c5c3a}
+  .bad{color:var(--bad);border-color:#5c1c2c}
+  .warn{color:var(--warn);border-color:#5c471c}
+  main{display:grid;grid-template-columns:1fr 300px;gap:11px;padding:11px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+        padding:9px 11px;min-width:0}
+  canvas{width:100%;height:auto;display:block;background:#06101b;
+         border:1px solid var(--line);border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  td{padding:3px 0;border-bottom:1px solid #16263c}
+  td:first-child{color:var(--dim)}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  button{font:inherit;padding:7px 10px;margin:3px 3px 0 0;border-radius:8px;
+         border:1px solid var(--line);background:#16263c;color:var(--ink);cursor:pointer}
+  button:hover{border-color:var(--acc)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  #b_stop{background:#3a1020;border-color:#7a2038;color:#ffd9e1;font-weight:bold}
+  #log{height:120px;overflow:auto;background:#06101b;border:1px solid var(--line);
+       border-radius:8px;padding:5px 7px;font-size:11px;white-space:pre-wrap}
+  .sub{color:var(--dim);font-size:11px;margin-top:5px}
+</style>
+
+<header>
+  <h1>FPMS &middot; ROVER 1 &middot; ARENA</h1>
+  <span id="s_ws"    class="pill warn">rosbridge: connecting</span>
+  <span id="s_lidar" class="pill warn">lidar: ?</span>
+  <span id="s_pose"  class="pill warn">pose: ?</span>
+  <span id="s_batt"  class="pill warn">batt: ?</span>
+  <span id="s_drive" class="pill">idle</span>
+  <span id="s_phase" class="pill">&mdash;</span>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Arena 1300 &times; 1950 mm &mdash; the map is fixed, the rover moves</h2>
+    <canvas id="cv" width="700" height="1000"></canvas>
+    <div class="sub" id="info">waiting for pose and scan</div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Telemetry</h2>
+      <table id="tbl"></table>
+    </div>
+    <div class="card" style="margin-top:11px">
+      <h2>Safety</h2>
+      <button id="b_stop">STOP</button>
+      <div class="sub">Publishes <code>/fpms/stop</code> first, then the
+        service. A panic button that can be busy is not a panic button.</div>
+    </div>
+    <div class="card" style="margin-top:11px">
+      <h2>Mission</h2>
+      <button id="b_plan">PLAN M3</button>
+      <button id="b_run" disabled>RUN M3</button>
+      <div class="sub" id="m_state">RUN unlocks only on a passing dry run.</div>
+    </div>
+    <div class="card" style="margin-top:11px">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+function $(i){ return document.getElementById(i); }
+function pill(e,t,c){ e.textContent=t; e.className="pill "+(c||""); }
+function log(s){ var d=$("log");
+  d.textContent += "["+new Date().toLocaleTimeString()+"] "+s+"\n";
+  d.scrollTop = d.scrollHeight; }
+
+// ---- arena constants, matching safety.py and the zones file ----------
+var MAT_W = 1300, MAT_H = 1950;
+var EDGE  = 170;                       // drivable box inset = body half + air
+var HOME  = [223, 316];
+var ZONES = { M1:[665,1971], M2:[1124,1579], M3:[118,1993] };
+var LASER_YAW_DEG = 6.0848;            // the D500 is mounted askew. From the planner.
+var BODY_HALF = 145, BODY_FRONT = 200, BODY_BACK = 120;
+
+var V = {}, scan = null, seq = 0, pending = {}, ws = null, planOK = false;
+var trail = [];
+
+var SUBS = [
+  ["/fpms/mission/x_mm","std_msgs/msg/Float32",150],
+  ["/fpms/mission/y_mm","std_msgs/msg/Float32",150],
+  ["/fpms/mission/heading_deg","std_msgs/msg/Float32",150],
+  ["/fpms/mission/home_mm","std_msgs/msg/Float32",300],
+  ["/fpms/mission/front_mm","std_msgs/msg/Float32",300],
+  ["/fpms/mission/batt_v","std_msgs/msg/Float32",500],
+  ["/fpms/mission/pose_score","std_msgs/msg/Float32",300],
+  ["/fpms/mission/pose_std_mm","std_msgs/msg/Float32",500],
+  ["/fpms/mission/lidar_hz","std_msgs/msg/Float32",500],
+  ["/fpms/mission/lidar_ok","std_msgs/msg/Bool",500],
+  ["/fpms/mission/pose_ok","std_msgs/msg/Bool",500],
+  ["/fpms/mission/link_ok","std_msgs/msg/Bool",500],
+  ["/fpms/mission/phase","std_msgs/msg/String",500],
+  ["/cmd_vel","geometry_msgs/msg/Twist",100],
+  ["/scan_fixed","sensor_msgs/msg/LaserScan",150],
+  ["/rosout","rcl_interfaces/msg/Log",500]
+];
+
+function connect(){
+  pill($("s_ws"),"rosbridge: connecting","warn");
+  ws = new WebSocket("ws://"+(location.hostname||"127.0.0.1")+":9090");
+  ws.onopen = function(){
+    pill($("s_ws"),"rosbridge: connected","ok"); log("rosbridge connected");
+    SUBS.forEach(function(t){ ws.send(JSON.stringify(
+      {op:"subscribe",topic:t[0],type:t[1],throttle_rate:t[2],queue_length:1})); });
+    ws.send(JSON.stringify({op:"advertise",topic:"/fpms/stop",type:"std_msgs/msg/Empty"}));
+  };
+  ws.onclose = function(){ pill($("s_ws"),"rosbridge: lost","bad"); setTimeout(connect,1500); };
+  ws.onerror = function(){};
+  ws.onmessage = function(ev){
+    var m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+    if (m.op==="publish") onMsg(m.topic,m.msg);
+    else if (m.op==="service_response") onSvc(m);
+    // ROS 2 rosbridge never sends `status`; /rosout is how its errors surface.
+  };
+}
+function onMsg(t,msg){
+  if (t==="/rosout"){
+    if (msg && msg.level>=40 && /rosbridge|subscribe|service/i.test(msg.name||""))
+      log("rosout: "+msg.name+": "+msg.msg);
+    return;
+  }
+  if (t==="/scan_fixed"){ scan=msg; V[t]={t:Date.now()}; return; }
+  if (t==="/cmd_vel"){
+    // THE STEERING, as actually commanded. v and w together ARE the curve:
+    // R = v/w is the radius the rover is committed to this instant. m3_pursuit
+    // slows into a tight arc (v = R * W_ROLL_MAX, floored at 0.14) rather than
+    // refusing it, so a DIP IN v IS THE CURVE TIGHTENING.
+    V[t]={v:{v:msg.linear.x,w:msg.angular.z},t:Date.now()};
+    return;
+  }
+  V[t]={v:(msg&&"data" in msg)?msg.data:msg,t:Date.now()};
+}
+function fresh(t,ms){ var e=V[t]; return (e&&(Date.now()-e.t)<(ms||2500))?e.v:null; }
+function num(t,dp){ var v=fresh(t);
+  if(v===null||v===undefined||(typeof v==="number"&&!isFinite(v))) return "&mdash;";
+  return (typeof v==="number")?v.toFixed(dp===undefined?0:dp):String(v); }
+
+function callService(name,type,args,label){
+  var id="c"+(++seq); pending[id]=label||name;
+  if(!ws||ws.readyState!==1){ log("cannot call "+name+": not connected"); return; }
+  ws.send(JSON.stringify({op:"call_service",service:name,type:type,args:args||{},id:id}));
+  log("-> "+(label||name));
+}
+function onSvc(m){
+  var label=pending[m.id]||m.service; delete pending[m.id];
+  var v=m.values,detail="";
+  if(typeof v==="string") detail=" - "+v;            // failure puts text here
+  else if(v&&v.message) detail=" - "+v.message;
+  log("<- "+label+": "+(((m.result!==false)&&!(v&&v.success===false))?"OK":"FAILED")+detail);
+}
+
+// ======================= ARENA-FRAME RENDER =========================
+function draw(){
+  var c=$("cv"), g=c.getContext("2d"), W=c.width, H=c.height;
+  g.fillStyle="#06101b"; g.fillRect(0,0,W,H);
+  var pad=22;
+  var s=Math.min((W-2*pad)/MAT_W,(H-2*pad)/MAT_H);
+  // arena mm -> screen px. y is FLIPPED so +y (up the mat) draws upward.
+  function X(mx){ return pad+mx*s; }
+  function Y(my){ return H-pad-my*s; }
+
+  // the carpet, and the drivable box inside it
+  g.strokeStyle="#2b4a6f"; g.lineWidth=1.5;
+  g.strokeRect(X(0),Y(MAT_H),MAT_W*s,MAT_H*s);
+  g.setLineDash([4,4]); g.strokeStyle="#1e3350";
+  g.strokeRect(X(EDGE),Y(MAT_H-EDGE),(MAT_W-2*EDGE)*s,(MAT_H-2*EDGE)*s);
+  g.setLineDash([]);
+  g.fillStyle="#2b4a6f"; g.font="10px ui-monospace";
+  g.fillText("0,0",X(4),Y(4)-3);
+  g.fillText(MAT_W+","+MAT_H,X(MAT_W-150),Y(MAT_H)+12);
+
+  // HOME and the zones - FIXED, in arena mm
+  g.strokeStyle="#3ddc84"; g.lineWidth=1.5;
+  g.beginPath(); g.arc(X(HOME[0]),Y(HOME[1]),7,0,6.2832); g.stroke();
+  g.fillStyle="#3ddc84"; g.fillText("HOME",X(HOME[0])+10,Y(HOME[1])+3);
+  Object.keys(ZONES).forEach(function(k){
+    var z=ZONES[k];
+    g.strokeStyle="#ffbf3f"; g.beginPath();
+    g.arc(X(z[0]),Y(z[1]),9,0,6.2832); g.stroke();
+    g.fillStyle="#ffbf3f"; g.fillText(k,X(z[0])+12,Y(z[1])+3);
+  });
+
+  var px=fresh("/fpms/mission/x_mm"), py=fresh("/fpms/mission/y_mm"),
+      ph=fresh("/fpms/mission/heading_deg");
+  var havePose = (px!==null&&py!==null&&ph!==null);
+
+  // ---- the SCAN, projected into ARENA mm: these points STAY PUT ----
+  if (havePose && scan){
+    var th0 = ph*Math.PI/180.0 + LASER_YAW_DEG*Math.PI/180.0;
+    g.fillStyle="#6fd3ff";
+    var n=scan.ranges.length, drawn=0;
+    for (var i=0;i<n;i++){
+      var r=scan.ranges[i];
+      if (r===null||!isFinite(r)||r<=0) continue;
+      if (r>=scan.range_max) continue;
+      var mm=r*1000.0;
+      var th=th0+scan.angle_min+i*scan.angle_increment;   // planner's convention
+      var ax=px+mm*Math.cos(th), ay=py+mm*Math.sin(th);
+      g.fillRect(X(ax)-1.1,Y(ay)-1.1,2.2,2.2); drawn++;
+    }
+    $("info").textContent = drawn+" returns projected into arena mm"
+      + "  |  pose ("+px.toFixed(0)+", "+py.toFixed(0)+") hdg "+ph.toFixed(1)
+      + "  |  laser_yaw "+LASER_YAW_DEG+" deg applied (same as the planner)";
+  } else {
+    $("info").textContent = havePose ? "pose but no scan" : "waiting for pose and scan";
+  }
+
+  // ---- the ROVER: this is what moves ----
+  if (havePose){
+    if (!trail.length || Math.hypot(px-trail[trail.length-1][0],py-trail[trail.length-1][1])>8)
+      trail.push([px,py]);
+    if (trail.length>400) trail.shift();
+    g.strokeStyle="#2f6f4f"; g.lineWidth=1; g.beginPath();
+    trail.forEach(function(p,i){ i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])); });
+    g.stroke();
+
+    var rad=ph*Math.PI/180.0;
+    g.save();
+    g.translate(X(px),Y(py));
+    g.rotate(-rad);                       // screen y is flipped, so negate
+    g.strokeStyle="#ff5470"; g.lineWidth=2;
+    g.strokeRect(-BODY_BACK*s, -BODY_HALF*s, (BODY_FRONT+BODY_BACK)*s, 2*BODY_HALF*s);
+    g.beginPath(); g.moveTo(0,0); g.lineTo(BODY_FRONT*s,0); g.stroke();  // nose
+    g.restore();
+    g.fillStyle="#ff5470";
+    g.fillText("rover", X(px)+12, Y(py)-10);
+
+    // ---- THE COMMANDED CURVE, integrated ahead, in ARENA mm ----
+    // This is the COMMAND, not the plan. If the arc does not point where the
+    // route goes, the follower is at fault; if it does and the rover goes
+    // elsewhere, the chassis is. Tonight that question took hours to answer
+    // after the fact.
+    var cvd=fresh("/cmd_vel",600);
+    if (cvd && Math.abs(cvd.v)>1e-4){
+      var ax=px, ay=py, ath=rad, dt=0.12;
+      g.strokeStyle="#ffbf3f"; g.lineWidth=1.5;
+      g.beginPath(); g.moveTo(X(ax),Y(ay));
+      for (var k=0;k<40;k++){
+        ax += cvd.v*1000.0*Math.cos(ath)*dt;
+        ay += cvd.v*1000.0*Math.sin(ath)*dt;
+        ath += cvd.w*dt;
+        g.lineTo(X(ax),Y(ay));
+      }
+      g.stroke();
+    }
+  }
+}
+
+function tick(){
+  var lok=fresh("/fpms/mission/lidar_ok",3000), pok=fresh("/fpms/mission/pose_ok",3000),
+      hz=fresh("/fpms/mission/lidar_hz",3000), sc=fresh("/fpms/mission/pose_score",3000),
+      bv=fresh("/fpms/mission/batt_v",6000);
+  pill($("s_lidar"),"lidar: "+(lok===null?"no data":(lok?(hz||0).toFixed(1)+" Hz":"UNHEALTHY")),
+       lok===null?"warn":(lok?"ok":"bad"));
+  pill($("s_pose"),"pose: "+(pok===null?"no data":(pok?"ok "+(sc===null?"":sc.toFixed(2)):"NOT OK")),
+       pok===null?"warn":(pok?"ok":"bad"));
+  pill($("s_batt"),"batt: "+(bv===null?"?":bv.toFixed(1)+" V"),
+       bv===null?"warn":(bv<10.5?"bad":(bv<11.2?"warn":"ok")));
+  var ph=fresh("/fpms/mission/phase",4000);
+  $("s_phase").textContent = ph===null?"—":ph;
+  // ---- steering: what the motors are being told, right now ----
+  var cvq=fresh("/cmd_vel",600);
+  var rtxt="&mdash;";
+  if (cvq){
+    if (Math.abs(cvq.w)>1e-4 && Math.abs(cvq.v)>1e-4){
+      var R=Math.abs(cvq.v/cvq.w)*1000.0;
+      rtxt=R.toFixed(0)+(R<660?"  AT THE FLOOR":"");
+    } else if (Math.abs(cvq.w)>1e-4) rtxt="turning in place";
+    else if (Math.abs(cvq.v)>1e-4)   rtxt="straight";
+  }
+  if (!cvq) pill($("s_drive"),"idle","");
+  else if (Math.abs(cvq.v)<1e-4 && Math.abs(cvq.w)>1e-4)
+    pill($("s_drive"),"TURNING  w "+cvq.w.toFixed(2),"warn");
+  else if (Math.abs(cvq.v)>1e-4)
+    pill($("s_drive"),"DRIVING  v "+cvq.v.toFixed(2)+"  R "+rtxt,"ok");
+  else pill($("s_drive"),"stopped","");
+  $("tbl").innerHTML=[
+    ["x (mm)",num("/fpms/mission/x_mm",0)],["y (mm)",num("/fpms/mission/y_mm",0)],
+    ["heading (deg)",num("/fpms/mission/heading_deg",1)],
+    ["from HOME (mm)",num("/fpms/mission/home_mm",0)],
+    ["dead ahead (mm)",num("/fpms/mission/front_mm",0)],
+    ["pose score",num("/fpms/mission/pose_score",3)],
+    ["pose sigma (mm)",num("/fpms/mission/pose_std_mm",1)],
+    ["lidar (Hz)",num("/fpms/mission/lidar_hz",2)],
+    ["battery (V)",num("/fpms/mission/batt_v",2)],
+    ["cmd v (m/s)",   cvq?cvq.v.toFixed(3):"&mdash;"],
+    ["cmd w (rad/s)", cvq?cvq.w.toFixed(3):"&mdash;"],
+    ["curve R (mm)",  rtxt],
+    ["v vs cruise",   cvq?(cvq.v>=0.175?"full 0.18":(Math.abs(cvq.v)<=0.001?"stopped":
+                          "SLOWED for the curve")):"&mdash;"]
+  ].map(function(r){return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>";}).join("");
+  draw();
+}
+
+$("b_stop").onclick=function(){
+  log("STOP");
+  if(ws&&ws.readyState===1) ws.send(JSON.stringify({op:"publish",topic:"/fpms/stop",msg:{}}));
+  callService("/fpms/svc/stop","std_srvs/srv/Trigger",{},"STOP (service)");
+};
+$("b_plan").onclick=function(){
+  planOK=false; $("b_run").disabled=true;
+  $("m_state").textContent="dry run in progress - drives nothing…";
+  fetch("/api/plan",{method:"POST"}).then(function(r){return r.json();}).then(function(j){
+    (j.text||"").trim().split("\n").slice(-12).forEach(function(l){ if(l.trim()) log("  "+l); });
+    planOK=!!j.ok; $("b_run").disabled=!planOK;
+    $("m_state").textContent=planOK?"reaches M3 - RUN unlocked":"did NOT clear - re-plan";
+  }).catch(function(e){ log("plan failed: "+e); });
+};
+$("b_run").onclick=function(){
+  if(!planOK){ log("refusing RUN: no passing dry run"); return; }
+  callService("/fpms/svc/run_m3","std_srvs/srv/Trigger",{},"RUN M3");
+};
+
+connect(); setInterval(tick,300); log("arena page up");
+</script>

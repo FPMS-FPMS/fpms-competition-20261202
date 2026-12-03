@@ -1,0 +1,9 @@
+[Unit]
+Description=FPMS Rover 1 boot-ready: confirm sensors+motors within ~20s, restart the ROS stack if not
+After=fpms-ros-rover1.service
+Wants=fpms-ros-rover1.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/fpms-boot-ready
+[Install]
+WantedBy=multi-user.target

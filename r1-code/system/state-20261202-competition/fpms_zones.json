@@ -1,0 +1,27 @@
+{
+ "M1": [
+  715.0,
+  1717.0,
+  73
+ ],
+ "M2": [
+  1123,
+  1564,
+  114
+ ],
+ "M3": [
+  110.0,
+  1863.0,
+  85
+ ],
+ "_comment": "Zone centres in ARENA MILLIMETRES on the 1300 x 1950 carpet. SURVEYED with scripts/survey_zones.py on 2026-10-12 15:19, using EXACTLY the panel's definition of an object position (centroid of the cluster's visible points on the carpet, LINK_MM 150, MIN_PTS 3) so the zone markers and the live circles coincide. RE-SURVEY if obstacles() is ever retuned.",
+ "_m1_note": "2026-11-04 17:2x: M1 -> [540, 1960] - OPERATOR: move M1 200 mm right, away from M3, almost in the middle. Was [340, 1960].",
+ "_m3_note": "2026-11-04: M3 [118, 1993] -> [7, 2075] = the box face MEASURED by the LiDAR dock twice: #37 today centre (0, 2064), #34 11-03 (15, 2087) - both 138-139 mm from the old point. The old point is why M3 only hit when the crab left the nose far enough left, and why the dashboard drew M3 crammed against M1.",
+ "_site": {
+  "name": "WRO booth 2026-11-20",
+  "bounds": null,
+  "range_mm": 2500
+ },
+ "_m1_note_20261202": "2026-12-02 15:4x: M1 [458.0, 1819.0] -> [820, 1725] = the ORANGE TREE where it stands now (operator: \"use the tree's spot\"): LiDAR cluster (839, 1750) from HOME + camera depth (790, 1690). Was 330 mm left of it.",
+ "_m1_note_20261202b": "2026-12-02 18:3x: M1 [820, 1725] -> [715, 1717] - the orange tree moved ~105 mm WEST after #63 (16:26). Same method as 15:4x: LiDAR cluster from HOME (839, 1750) -> (739, 1733), camera depth (790, 1690) -> (679, 1692). Operator chose \"Update M1 to the tree\"."
+}

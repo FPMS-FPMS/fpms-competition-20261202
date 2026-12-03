@@ -1,0 +1,20 @@
+{
+ "M1": [
+  540,
+  1960,
+  73
+ ],
+ "M2": [
+  1123,
+  1564,
+  114
+ ],
+ "M3": [
+  7,
+  2075,
+  85
+ ],
+ "_comment": "Zone centres in ARENA MILLIMETRES on the 1300 x 1950 carpet. SURVEYED with scripts/survey_zones.py on 2026-10-12 15:19, using EXACTLY the panel's definition of an object position (centroid of the cluster's visible points on the carpet, LINK_MM 150, MIN_PTS 3) so the zone markers and the live circles coincide. RE-SURVEY if obstacles() is ever retuned.",
+ "_m1_note": "2026-11-04 17:2x: M1 -> [540, 1960] - OPERATOR: move M1 200 mm right, away from M3, almost in the middle. Was [340, 1960].",
+ "_m3_note": "2026-11-04: M3 [118, 1993] -> [7, 2075] = the box face MEASURED by the LiDAR dock twice: #37 today centre (0, 2064), #34 11-03 (15, 2087) - both 138-139 mm from the old point. The old point is why M3 only hit when the crab left the nose far enough left, and why the dashboard drew M3 crammed against M1."
+}

@@ -1,0 +1,4 @@
+{"cycle":1,"ok":true,"start":[187.9,262.4,87.5],"out_mm":68,"back_mm":117,"square_deg":2.2,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":2,"ok":true,"start":[157.8,343.0,91.7],"out_mm":40,"back_mm":187,"square_deg":1.6,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":3,"ok":true,"start":[263.1,188.0,88.4],"out_mm":66,"back_mm":107,"square_deg":1.4,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":4,"ok":false,"start":[162.6,339.1,103.8],"out_mm":null,"back_mm":10,"square_deg":1.5,"full_distance":0,"out_rc":1,"back_rc":0,"out_why":"off the mat at (164,363)","back_why":"off the mat at (164,363)"}

@@ -1,0 +1,10 @@
+{
+ "anchor": [
+  223.0,
+  316.0,
+  0.0
+ ],
+ "saved": "2026-10-25 20:50:31",
+ "from": "room learned automatically at HOME after a RESET (fpms_pose_r1)",
+ "means": "reference-frame pose of the rover on HOME; the placement check compares every RESET to it"
+}

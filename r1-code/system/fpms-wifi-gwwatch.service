@@ -1,0 +1,7 @@
+[Unit]
+Description=FPMS: Wi-Fi receive-stall watchdog (on FPMS_Net but the gateway is silent)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fpms-wifi-gwwatch

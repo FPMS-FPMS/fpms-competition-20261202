@@ -1,0 +1,1 @@
+{"n": 1, "at": 1795050263.1991231, "sender": "28:84:85:87:01:E8", "raw": "{\"wet\": 0, \"mac\": \"28:84:85:87:01:e8\", \"node\": \"ZONE1\", \"zone\": 1, \"msg\": \"ALERT ZONE 1\"}", "zone": 1, "mission": "M1", "node": "ZONE1", "temp_c": null}

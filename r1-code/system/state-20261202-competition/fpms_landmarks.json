@@ -1,0 +1,16 @@
+{
+ "measured": "2026-10-17 from HOME (223,316) hdg 90, operator-confirmed by eye",
+ "pose": [
+  223.0,
+  316.0,
+  90.05
+ ],
+ "scans": 117,
+ "landmarks": {
+  "A": [
+   225.0,
+   1025.0,
+   5
+  ]
+ }
+}

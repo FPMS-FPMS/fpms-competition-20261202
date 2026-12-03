@@ -1,0 +1,47 @@
+#!/bin/bash
+# fpms-wifi-prefer - return to FPMS_Net after a fallback.
+#
+# WHY THIS EXISTS. wpa_supplicant honours `priority` only when it SELECTS a
+# network. Once associated to a lower-priority one it never re-evaluates, so
+# the rover had a fallback to the house wifi but no way back. Measured
+# 2026-10-12: FPMS_Net blipped (the ground station's ap0 restarts when the
+# laptop changes wifi), the rover fell back to RUCHNIK_EXT exactly as
+# configured, and then sat there for hours. It looked like a dead rover -
+# uptime showed no reboot and the kernel log was clean - and the house
+# network's client isolation hid it from every subnet sweep.
+#
+# ASK wpa_supplicant, NOT iwgetid. On this adapter `iwgetid -r` prints nothing
+# even while properly associated, so a first version of this script believed
+# it was never on FPMS_Net and reassociated every 45 s, dropping the link each
+# time. `wpa_cli status` is authoritative: it reports both ssid= and
+# wpa_state=COMPLETED.
+set -u
+WANT="FPMS_Net"
+IFACE="wlan0"
+LOG="/var/log/fpms-wifi-prefer.log"
+
+say() { echo "$(date -Is) $*" >> "$LOG" 2>/dev/null; }
+
+status=$(/sbin/wpa_cli -i "$IFACE" status 2>/dev/null)
+cur=$(printf '%s\n' "$status" | sed -n 's/^ssid=//p' | head -1)
+state=$(printf '%s\n' "$status" | sed -n 's/^wpa_state=//p' | head -1)
+
+# Already where we want to be, and properly associated: nothing to do.
+if [ "$cur" = "$WANT" ] && [ "$state" = "COMPLETED" ]; then
+    exit 0
+fi
+
+# Only act if the preferred network is really in range; otherwise the
+# fallback is doing its job and yanking the link would be worse.
+/sbin/wpa_cli -i "$IFACE" scan >/dev/null 2>&1
+sleep 4
+if ! /sbin/wpa_cli -i "$IFACE" scan_results 2>/dev/null | grep -qF "$WANT"; then
+    say "on '${cur:-none}' (${state:-?}); $WANT not in range, leaving the fallback alone"
+    exit 0
+fi
+
+say "on '${cur:-none}' (${state:-?}) but $WANT is in range - reassociating"
+/sbin/wpa_cli -i "$IFACE" reassociate >/dev/null 2>&1
+sleep 8
+now=$(/sbin/wpa_cli -i "$IFACE" status 2>/dev/null | sed -n 's/^ssid=//p' | head -1)
+say "now on '${now:-none}'"

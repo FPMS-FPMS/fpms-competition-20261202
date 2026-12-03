@@ -1,0 +1,12 @@
+{"cycle":1,"ok":true,"start":[203.6,198.9,91.4],"out_mm":110,"back_mm":129,"square_deg":2.0,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":2,"ok":true,"start":[198.3,293.0,91.3],"out_mm":65,"back_mm":130,"square_deg":2.0,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":3,"ok":true,"start":[182.4,221.8,94.3],"out_mm":63,"back_mm":128,"square_deg":0.3,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":4,"ok":true,"start":[202.8,303.4,85.8],"out_mm":75,"back_mm":131,"square_deg":2.4,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":5,"ok":true,"start":[206.9,277.9,86.9],"out_mm":43,"back_mm":133,"square_deg":2.2,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":6,"ok":true,"start":[167.0,313.6,94.2],"out_mm":43,"back_mm":128,"square_deg":1.6,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":7,"ok":true,"start":[214.0,194.3,88.3],"out_mm":68,"back_mm":134,"square_deg":2.1,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":8,"ok":true,"start":[197.4,297.6,92.0],"out_mm":88,"back_mm":126,"square_deg":1.3,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":9,"ok":true,"start":[260.0,188.2,88.6],"out_mm":70,"back_mm":133,"square_deg":2.1,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":10,"ok":true,"start":[198.8,298.2,101.7],"out_mm":66,"back_mm":146,"square_deg":1.9,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":11,"ok":true,"start":[172.9,326.2,94.0],"out_mm":68,"back_mm":162,"square_deg":1.3,"full_distance":1,"out_rc":0,"back_rc":0,"out_why":"off the mat","back_why":""}
+{"cycle":12,"ok":false,"start":[187.9,262.4,87.4],"out_mm":null,"back_mm":0,"square_deg":2.5,"full_distance":0,"out_rc":1,"back_rc":0,"out_why":"planner said no: planner did not accept in time","back_why":""}

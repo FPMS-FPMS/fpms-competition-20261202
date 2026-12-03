@@ -1,0 +1,90 @@
+{
+ "zone": "M3",
+ "saved": "2026-11-04 20:19:25",
+ "use": "DOCKING ONLY",
+ "placed": "carried by hand by the operator to where the rover should stop, nose to the marker",
+ "marker": {
+  "bearing_deg": 8.93,
+  "range_mm": 472,
+  "nearest_mm": 462,
+  "width_mm": 159,
+  "top_mm": 352,
+  "bottom_mm": 42,
+  "depth_px": 26467,
+  "depth_bbox": [
+   292,
+   82,
+   154,
+   244
+  ],
+  "color_bbox": [
+   274,
+   43,
+   260,
+   413
+  ],
+  "touches_bottom": false
+ },
+ "floor": {
+  "height_mm": 235,
+  "up": [
+   0.0075,
+   -0.9986,
+   -0.0528
+  ],
+  "source": "this capture's carpet (59% fit, 235 mm up, 3.0 deg down)"
+ },
+ "quality": {
+  "brightness": 115.1,
+  "sharpness": 694.8,
+  "orb_view": 600,
+  "orb_marker": 511,
+  "depth_valid_pct": 25.0,
+  "depth_hz": 11.2,
+  "camera_restarted": false
+ },
+ "warnings": [],
+ "camera": {
+  "depth_K": [
+   306.1881103515625,
+   0.0,
+   319.9664611816406,
+   0.0,
+   306.1881103515625,
+   199.07923889160156,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "color_K": [
+   518.51953125,
+   0.0,
+   321.7373046875,
+   0.0,
+   518.2923583984375,
+   241.424560546875,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "depth_wh": [
+   640,
+   400
+  ],
+  "color_wh": [
+   640,
+   480
+  ]
+ },
+ "pose_at_capture": {
+  "x_mm": 230.2,
+  "y_mm": 119.4,
+  "h_deg": 120.9,
+  "score": 0.097,
+  "trusted": false,
+  "why": "carried by hand: odometry did not move, so this LiDAR pose is not where the rover stood - the docked spot's arena pose comes from scan.npy, offline"
+ },
+ "battery_v": 12.3,
+ "scans": 20,
+ "reanalysed": "2026-11-04 20:20:25"
+}

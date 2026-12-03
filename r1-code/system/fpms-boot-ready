@@ -1,0 +1,108 @@
+#!/bin/bash
+# fpms-boot-ready v2 (2026-12-02, roadmap step 9: "rovers analyse + fix THEMSELVES AT BOOT"). Staged by WORKING R2 for
+# WORKING R1 to review + install; based on v1 md5 9db81595 (/scan topic fix + no ros2 daemon). Light: bash + the ros2
+# CLI with --no-daemon, nothing stays running, nothing moves.
+# v1 -> v2:
+#  - polls every POLL_S and says READY as soon as the feeds are live (v1: fixed 18 s sleeps); while waiting it stops at
+#    the first silent feed, so a silent boot costs one 8 s timeout per poll, not three
+#  - a stack restart only after a feed stayed silent WAIT_S since fpms-ros-rover1 (re)started, at most MAX_RESTARTS, and
+#    never while a mission runs. v1 restarted it 3x in ~30 s on 12-02 - and that boot the board missed set_car_type(4):
+#    all four wheels dead ("SLEEPING") until one more restart (proven by WORKING R1: car type read back -1, then 4)
+#  - motor init without moving: the driver's "board car type 4 CONFIRMED" line since the stack started (a line with
+#    "car type" + FAILED = not ready -> one restart; no line = "unknown", reported only)
+#  - battery volts (LOW below LOW_V, reported only) + rosbridge :9090 (Cortex's live view, reported only)
+#  - ONE summary line "BOOT CHECK: ..." in the journal + /run/fpms-boot-check.json, so `rover1 check` reads the result
+#    instead of computing anything on the board; the v1 "READY to run missions" line is still written (old greps)
+#  - fpms-boot-ready --once: the same check now, printed; fixes nothing, writes nothing
+source /opt/ros/humble/setup.bash 2>/dev/null
+source /home/ubuntu/ros2_ws/install/setup.bash 2>/dev/null
+export ROS_DOMAIN_ID=21 RMW_IMPLEMENTATION=rmw_fastrtps_cpp FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml HOME=/root
+STACK=fpms-ros-rover1
+JSON=${FPMS_BR_JSON:-/run/fpms-boot-check.json}
+POLL_S=${FPMS_BR_POLL:-5}
+WAIT_S=${FPMS_BR_WAIT:-45}             # a feed silent this long after the stack started = restart it
+MAX_RESTARTS=${FPMS_BR_MAXRESTART:-2}
+ECHO_S=${FPMS_BR_ECHO_S:-8}
+LOW_V=${FPMS_BR_LOW_V:-11.0}           # R1 cutoff 10.2 V; below 11.0 the turns sag (11-29)
+ONCE=0; [ "${1:-}" = "--once" ] && ONCE=1
+RESTARTS=0 V="" LINE="" BAD=""
+S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=-
+
+say() { if [ "$ONCE" = 1 ]; then echo "$*"; else logger -t fpms-boot-ready "$*"; fi; }
+echo1() { timeout "$ECHO_S" ros2 topic echo --once --no-daemon --spin-time 4 "$1" 2>/dev/null; }
+uptime_s() { awk '{print int($1)}' /proc/uptime; }
+stack_age() {           # seconds since fpms-ros-rover1 last became active (big if it never did)
+  local m; m=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$STACK" 2>/dev/null)
+  case "$m" in ''|0) echo 99999; return;; esac
+  echo $(( $(uptime_s) - m / 1000000 ))
+}
+# a running drive or refill: a --go leg (cold m3_pursuit / water_refill_r1) or the WARM mission busy. NOT the idle warm
+# process (python3 -u .../m3_pursuit_warm.py runs all the time - WORKING R1 review 2026-12-02: matching it meant "a mission
+# is running" on every boot, so v2 would never restart a stuck stack) and NOT Cortex's `tail -F ~/refill_last_run.log`
+mission_running() {
+  [ -e /home/ubuntu/.m3warm/busy ] && return 0
+  [ -e /home/ubuntu/.m3warm-home/busy ] && return 0      # 2026-12-02 fast HOME: the warm HOME instance busy
+  pgrep -f "python3.*(m3[-_]pursuit|water_refill_r1).* --go" >/dev/null 2>&1
+}
+car_type() {            # confirmed | failed | unknown - from the driver's own lines since the stack started
+  local since lines
+  since=$(systemctl show -p ActiveEnterTimestamp --value "$STACK" 2>/dev/null)
+  [ -z "$since" ] && { echo unknown; return; }
+  lines=$(journalctl -b -u "$STACK" --since "$since" --no-pager -o cat 2>/dev/null | grep -i "car type" | tail -n 3)
+  if printf '%s\n' "$lines" | tail -n 1 | grep -qi "car type 4 CONFIRMED"; then echo confirmed
+  elif printf '%s\n' "$lines" | grep -qi "FAILED\|NOT confirmed"; then echo failed
+  else echo unknown; fi
+}
+check() {               # $1 = fast (stop at the first silent feed) | full
+  BAD="" S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=- V=""
+  if echo1 /scan >/dev/null; then S_SCAN=ok; else S_SCAN=silent; BAD="$BAD /scan"; [ "$1" = fast ] && return; fi
+  V=$(echo1 /voltage | awk '/^data:/{printf "%.1f", $2; exit}')
+  if [ -n "$V" ]; then S_VOLT=ok; else S_VOLT=silent; BAD="$BAD /voltage"; [ "$1" = fast ] && return; fi
+  if echo1 /fpms/arena_pose >/dev/null; then S_POSE=ok; else S_POSE=silent; BAD="$BAD /fpms/arena_pose"; [ "$1" = fast ] && return; fi
+  if (exec 3<>/dev/tcp/127.0.0.1/9090) 2>/dev/null; then S_RB=ok; else S_RB=down; fi
+  S_CAR=$(car_type); [ "$S_CAR" = failed ] && BAD="$BAD motor-init"
+}
+summary() {             # $1 = verdict text
+  local low=""
+  [ -n "$V" ] && low=$(awk -v v="$V" -v l="$LOW_V" 'BEGIN{if (v < l) print " LOW - charge it"}')
+  LINE="BOOT CHECK: $1 | LiDAR $S_SCAN | battery ${V:-?} V$low | pose $S_POSE | rosbridge $S_RB | motor init $S_CAR | stack restarts $RESTARTS"
+}
+write_json() {          # $1 = verdict word
+  [ "$ONCE" = 1 ] && return
+  printf '{"t": %s, "up_s": %s, "verdict": "%s", "scan": "%s", "voltage": "%s", "volts": %s, "pose": "%s", "rosbridge": "%s", "motor_init": "%s", "restarts": %s, "line": "%s"}\n' \
+    "$(date +%s)" "$(uptime_s)" "$1" "$S_SCAN" "$S_VOLT" "${V:-null}" "$S_POSE" "$S_RB" "$S_CAR" "$RESTARTS" "$LINE" \
+    > "$JSON.tmp" 2>/dev/null && mv -f "$JSON.tmp" "$JSON"
+}
+
+if [ "$ONCE" = 1 ]; then
+  check full
+  if [ -z "$BAD" ]; then summary "READY now"; else summary "NOT READY:$BAD"; fi
+  echo "$LINE"; exit 0
+fi
+
+while :; do
+  check fast
+  if [ -z "$BAD" ]; then
+    summary "READY $(uptime_s) s after Linux start"
+    say "$LINE"; write_json READY
+    [ "$S_CAR" = unknown ] && say "note: no 'car type 4 CONFIRMED' line from the driver - if the wheels do not move, sudo systemctl restart $STACK once (12-02 board-init race)"
+    say "READY to run missions + listening from sensors (stack restarts $RESTARTS)"
+    exit 0
+  fi
+  age=$(stack_age)
+  if [ "$age" -lt "$WAIT_S" ]; then
+    summary "waiting - stack up ${age} s:$BAD"; write_json WAITING; sleep "$POLL_S"; continue
+  fi
+  if [ "$RESTARTS" -ge "$MAX_RESTARTS" ] || mission_running; then
+    check full
+    why="after $RESTARTS stack restarts - needs a look"; mission_running && why="- a mission is running, not restarting"
+    summary "NOT READY:$BAD $why"; say "$LINE"; write_json "NOT READY"
+    say "STILL not ready - needs a look"
+    exit 1
+  fi
+  RESTARTS=$((RESTARTS + 1))
+  summary "restarting $STACK ($RESTARTS of $MAX_RESTARTS):$BAD silent ${age} s after the stack started"
+  say "$LINE"; write_json RESTARTING
+  systemctl restart "$STACK"
+  sleep "$POLL_S"
+done

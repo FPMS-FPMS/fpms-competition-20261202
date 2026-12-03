@@ -1,0 +1,14 @@
+{
+ "turn_deg": -92.7,
+ "heading_deg": -2.7,
+ "bowl_forward_mm": 226,
+ "bowl_side_mm": -23,
+ "pose": [
+  242,
+  363
+ ],
+ "measured": "2026-11-13 00:01",
+ "note": "bowl face 396 mm ahead of the scanner (16602 px, centre -23 mm left), nose 286 mm from it -> forward 226 mm [biggest object 27966 px; ignored 6231 px, 752 px, 513 px]",
+ "home_rear_mm": 366.0,
+ "home_rear_measured": "2026-11-14 00:31 on the HOME mark (operator), 398 returns, spread 24 mm"
+}

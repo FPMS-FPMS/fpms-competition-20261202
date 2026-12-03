@@ -1,0 +1,122 @@
+#!/bin/bash
+# fpms-wifi-gwwatch - Wi-Fi RECEIVE-STALL watchdog for Rover 1 (run every 20 s by fpms-wifi-gwwatch.timer).
+#
+# WHY. 2026-11-13: Rover 1 sat ASSOCIATED to FPMS_Net with 0 packets flowing (AP rx 0, ARP INCOMPLETE) - wpa_supplicant
+# was happy, so neither fpms-wifi-watch (event hook) nor fpms-wifi-prefer (45 s, "am I on FPMS_Net?") did anything.
+# That day the cause was USB 3.0 noise (fixed for good: fpms-usb2-only), but a stalled link must still heal itself.
+# The first version of this file was lost: a power cut the same evening left it 0 bytes (like the git objects), and
+# its timer then failed with 203/EXEC every 20 s from 11-13 to 12-02. Rewritten 2026-12-02 (WORKING R2) from the
+# recorded behaviour:
+#   on FPMS_Net + gateway silent:  3 checks (~1 min) -> wpa_cli reassociate
+#                                  6 checks (~2 min) -> bounce wlan0 (down/up), then at most every BOUNCE_EVERY_S
+#   NOT associated at all:         6 checks (~2 min) -> bounce wlan0 (same rate limit)
+#   DURING A LEG (a --go mission/refill, or the warm mission busy): reassociate as above, but NO bounce until the leg
+#   ends or the link has been dead LEG_BOUNCE_S (120 s) - a bounce drops the link 2+ s mid-drive, so the operator's
+#   STOP cannot reach the rover and the leg's own ssh dies (WORKING R1 review 2026-12-02).
+#   on another network:            nothing - fpms-wifi-watch / fpms-wifi-prefer own that
+# Never more than one bounce per BOUNCE_EVERY_S; counters live in /run (reset every boot). Each run takes < ~10 s.
+#
+# Test hooks (the hub test uses them; leave unset on the rover): WPA_CLI PING IP_CMD STATE_DIR LOG NOW_S SLEEP LEG_TEST
+set -u
+IFACE="${IFACE:-wlan0}"
+WANT="FPMS_Net"
+REASSOC_AT=3
+BOUNCE_AT=6
+BOUNCE_EVERY_S=600
+LEG_BOUNCE_S=120
+WPA_CLI="${WPA_CLI:-/sbin/wpa_cli}"
+PING="${PING:-ping}"
+IP_CMD="${IP_CMD:-ip}"
+SLEEP="${SLEEP:-sleep}"
+STATE_DIR="${STATE_DIR:-/run/fpms-wifi-gwwatch}"
+LOG="${LOG:-/var/log/fpms-wifi-gwwatch.log}"
+NOW="${NOW_S:-$(date +%s)}"
+
+say() {
+    echo "$(date -Is) $*" >> "$LOG" 2>/dev/null
+    logger -t fpms-wifi-gwwatch -- "$*" 2>/dev/null || true
+}
+
+mkdir -p "$STATE_DIR" 2>/dev/null
+ST="$STATE_DIR/state"
+getn() {   # the value of "$1=<digits>" in the state file, else 0 - the file is READ, never executed
+    local v
+    v=$(sed -n "s/^$1=\([0-9][0-9]*\)\$/\1/p" "$ST" 2>/dev/null | head -1)
+    echo "${v:-0}"
+}
+fails=$(getn fails); noassoc=$(getn noassoc); last_bounce=$(getn last_bounce); since=$(getn since)
+save() { printf 'fails=%d\nnoassoc=%d\nlast_bounce=%d\nsince=%d\n' "$fails" "$noassoc" "$last_bounce" "$since" \
+         > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST" 2>/dev/null; }
+
+leg() {   # prints why a leg is running now (a --go mission/refill, or the warm mission busy); nothing if none
+    local p c
+    if [ -n "${LEG_TEST:-}" ]; then [ "$LEG_TEST" = 1 ] && echo " (a --go leg is running)"; return; fi
+    for p in /proc/[0-9]*; do
+        c=$( { tr '\0' ' ' < "$p/cmdline"; } 2>/dev/null ) || continue
+        case "$c" in python3*" --go"*) echo " (a --go leg is running)"; return ;; esac
+    done
+    [ -e /home/ubuntu/.m3warm-home/busy ] && { echo " (the warm HOME mission is busy)"; return; }   # 2026-12-02 fast HOME
+    [ -e /home/ubuntu/.m3warm/busy ] && echo " (the warm mission is busy)"
+}
+
+bounce() {   # $1 = why
+    local l
+    if [ $((NOW - last_bounce)) -lt "$BOUNCE_EVERY_S" ]; then
+        return 0                       # rate limit: the last bounce was < 10 min ago
+    fi
+    l=$(leg)
+    if [ -n "$l" ] && [ $((NOW - since)) -lt "$LEG_BOUNCE_S" ]; then
+        say "holding the bounce$l: $1 - dead $((NOW - since)) s, bouncing at ${LEG_BOUNCE_S} s or when the leg ends"
+        return 0
+    fi
+    last_bounce=$NOW; save
+    say "BOUNCE $IFACE: $1$l"
+    "$IP_CMD" link set "$IFACE" down 2>/dev/null
+    "$SLEEP" 2
+    "$IP_CMD" link set "$IFACE" up 2>/dev/null
+    "$SLEEP" 1
+    "$WPA_CLI" -i "$IFACE" reconnect >/dev/null 2>&1
+}
+
+status=$("$WPA_CLI" -i "$IFACE" status 2>/dev/null)
+ssid=$(printf '%s\n' "$status" | sed -n 's/^ssid=//p' | head -1)
+state=$(printf '%s\n' "$status" | sed -n 's/^wpa_state=//p' | head -1)
+
+if [ "$state" != "COMPLETED" ]; then
+    [ "$fails" -gt 0 ] || [ "$noassoc" -gt 0 ] || since=$NOW     # the link has been dead since
+    fails=0
+    noassoc=$((noassoc + 1))
+    if [ "$noassoc" -ge "$BOUNCE_AT" ]; then
+        bounce "not associated for $noassoc checks (wpa_state=${state:-none})"
+    elif [ "$noassoc" -eq 1 ]; then
+        say "not associated (wpa_state=${state:-none}) - watching"
+    fi
+    save; exit 0
+fi
+noassoc_was=$noassoc
+noassoc=0
+
+if [ "$ssid" != "$WANT" ]; then
+    fails=0; since=0; save; exit 0              # on a fallback network: fpms-wifi-watch / fpms-wifi-prefer handle it
+fi
+
+gw=$("$IP_CMD" route show default dev "$IFACE" 2>/dev/null | awk '/^default/ {print $3; exit}')
+[ -n "$gw" ] || gw=192.168.50.1
+
+if "$PING" -c 2 -i 0.3 -W 1 -I "$IFACE" "$gw" >/dev/null 2>&1; then
+    [ "$fails" -ge "$REASSOC_AT" ] && say "gateway $gw answers again after $fails silent checks"
+    fails=0; since=0; save; exit 0
+fi
+
+[ "$fails" -gt 0 ] || [ "$noassoc_was" -gt 0 ] || since=$NOW         # the link has been dead since
+fails=$((fails + 1))
+if [ "$fails" -ge "$BOUNCE_AT" ]; then
+    bounce "on $WANT but gateway $gw silent for $fails checks"
+elif [ "$fails" -eq "$REASSOC_AT" ]; then
+    say "on $WANT but gateway $gw silent for $fails checks - reassociating$(leg)"
+    "$WPA_CLI" -i "$IFACE" reassociate >/dev/null 2>&1
+elif [ "$fails" -eq 1 ]; then
+    say "gateway $gw did not answer - watching"
+fi
+save
+exit 0

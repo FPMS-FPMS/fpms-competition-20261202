@@ -1,0 +1,28 @@
+# Rover 1 rosbridge params. PORTED FROM ROVER 2 2026-10-19.
+#
+# BEFORE THIS FILE EXISTED, ROVER 1'S ROSBRIDGE RAN ON DEFAULTS, WHICH MEANS
+# ANY BROWSER ON THE NETWORK COULD PUBLISH /cmd_vel AND DRIVE THE ROVER.
+# Verified 2026-10-19: no params file was passed, and `ss -ltn` showed :9090
+# open on 0.0.0.0.
+#
+# Rover 2's foxglove bridge carries the same idea as an explicit whitelist:
+#     client_topic_whitelist:=[/estop,/fpms/cmd/.*,/clicked_point]
+# i.e. read everything, publish almost nothing.
+#
+# The rule being encoded: a UI may OBSERVE freely and COMMAND narrowly.
+# Motion requests go through a SERVICE the executor validates, so bad or
+# hostile page JavaScript cannot reach the motors - not because it is asked
+# not to, but because the bridge will not carry it.
+#
+# ONE EXCEPTION, DELIBERATE: /fpms/stop is publishable. Rover 2's rule is
+# "STOP is a TOPIC SUBSCRIPTION, never a service - a panic button that can be
+# 'busy' is not a panic button." The stop path must be the cheapest and most
+# reliable one in the system, so it is a topic and it is whitelisted.
+rosbridge_websocket:
+  ros__parameters:
+    port: 9090
+    address: "0.0.0.0"
+    # READ: everything. Observation is never the hazard.
+    topics_glob: "[*]"
+    services_glob: "[/fpms/*]"
+    params_glob: "[]"

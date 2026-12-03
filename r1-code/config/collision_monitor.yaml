@@ -1,0 +1,52 @@
+# COLLISION MONITOR: the last thing between a velocity command and the motors.
+#
+# WHY IT IS WIRED CAREFULLY. This node has been in this stack before and it
+# took the rover out of service: it owned /cmd_vel, and when it was not running
+# /cmd_vel had ZERO publishers, so the controller ran happily, drive_node
+# waited, and the rover moved 0 mm with nothing in any log saying why.
+# nav_up.sh carries the scar as a comment. So: the chain is asserted after
+# bring-up, and a missing monitor is a LOUD failure, never a quiet one.
+#
+# The polygons are forward-only (every point has x >= 0.10) for a measured
+# reason: this scanner sees its own structure between +90 and +150 degrees, at
+# ranges down to 41 mm. A polygon that reached around the sides would be
+# permanently triggered by the rover's own cable.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: false
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.3
+    source_timeout: 1.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: ["PolygonStop", "PolygonSlow"]
+    PolygonStop:
+      type: "polygon"
+      # 100-340 mm ahead, +-170 mm wide: the body half-width is a measured
+      # 145 mm, so 170 is the body plus the air we already plan with.
+      # A FLAT double_array, not a string. This build rejects the string form
+      # outright: "parameter {PolygonStop.points} is of type {double_array},
+      # setting it to {string} is not allowed" - the quoted "[[x, y], ...]"
+      # style that older Nav2 used does not load here.
+      points: [0.34, 0.17, 0.34, -0.17, 0.10, -0.17, 0.10, 0.17]
+      action_type: "stop"
+      min_points: 3
+      visualize: true
+      polygon_pub_topic: "polygon_stop"
+    PolygonSlow:
+      type: "polygon"
+      points: [0.60, 0.20, 0.60, -0.20, 0.10, -0.20, 0.10, 0.20]
+      action_type: "slowdown"
+      min_points: 3
+      slowdown_ratio: 0.5
+      visualize: true
+      polygon_pub_topic: "polygon_slow"
+    observation_sources: ["scan"]
+    scan:
+      type: "scan"
+      topic: "/scan"
+      enabled: true

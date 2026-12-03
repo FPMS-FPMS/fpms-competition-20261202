@@ -1,0 +1,31 @@
+{
+ "template": "/home/ubuntu/.fpms_m1_template.png",
+ "zone": "OFF-M1",
+ "cam_fwd_mm": 100.0,
+ "cam_right_deg": 3.22,
+ "window_deg": 12.0,
+ "min_score": 0.55,
+ "max_shift_mm": 400.0,
+ "scales": [
+  0.8,
+  0.9,
+  1.0,
+  1.1,
+  1.2
+ ],
+ "rows_frac": [
+  0.2,
+  0.65
+ ],
+ "made": "2026-11-03 from HOME: M1 = the dark Oikos Pro cup at the far carpet edge (operator); template crop x 390-431 y 210-259 of a 640x480 colour frame; camera yaw from the box seen by LiDAR (6.5 deg left, 793 mm) and colour (10.7 deg left)",
+ "mode": "depth_plant",
+ "depth_right_deg": 2.85,
+ "cup_offset_deg": 3.3,
+ "plant_range_mm": [
+  1200,
+  2800
+ ],
+ "min_blob_px": 300,
+ "depth_note": "2026-11-03: depth camera yaw 2.85 deg right (box: LiDAR 6.5 left 793 mm, depth 10.3 left 682 mm, camera 100 mm ahead); the cup is 3.3 deg right of the plant blob from HOME (capture 1: plant depth +6.8 -> body 9.65 right; cup colour +9.7 -> body 12.92 right)",
+ "off_note": "2026-11-03 22:30: OFF - the depth plant correction moved M1 the WRONG way (+114 mm); the M1 coordinate was corrected instead."
+}

@@ -1,0 +1,19 @@
+[Unit]
+Description=FPMS Rover 1 WARM mission (roadmap step 1): M1/M3 node + scans ready before the press, one mission per process
+After=fpms-ros-rover1.service
+Wants=fpms-ros-rover1.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+Environment=ROS_DOMAIN_ID=21
+Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash && source /home/ubuntu/ros2_ws/install/setup.bash && exec python3 -u /home/ubuntu/ros2_ws/src/fpms_rover1/scripts/m3_pursuit_warm.py'
+Restart=always
+RestartSec=1
+KillMode=mixed
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,39 @@
+#!/bin/bash
+# fpms-wifi-event - wpa_cli action hook: react the INSTANT the link changes.
+#
+# The 45 s timer closed the hole but left a window: after a fallback the rover
+# could sit on the house wifi for up to 45 s, and during a mission that is
+# long enough to lose the dashboard and any running command. wpa_supplicant
+# can call a script on every connect/disconnect event, so the return is
+# event-driven and the timer becomes only a backstop.
+#
+# Called as: $1 = interface, $2 = event (CONNECTED | DISCONNECTED | ...)
+set -u
+IFACE="${1:-wlan0}"
+EVENT="${2:-}"
+WANT="FPMS_Net"
+LOG="/var/log/fpms-wifi-prefer.log"
+say() { echo "$(date -Is) [event $EVENT] $*" >> "$LOG" 2>/dev/null; }
+
+case "$EVENT" in
+  CONNECTED)
+      ssid=$(/sbin/wpa_cli -i "$IFACE" status 2>/dev/null | sed -n 's/^ssid=//p' | head -1)
+      if [ "$ssid" = "$WANT" ]; then
+          say "on $WANT - good"
+          exit 0
+      fi
+      say "connected to '${ssid:-none}', not $WANT - asking for a re-select"
+      # Give the link a moment to settle, then let priority decide again.
+      sleep 3
+      if /sbin/wpa_cli -i "$IFACE" scan_results 2>/dev/null | grep -qF "$WANT"; then
+          /sbin/wpa_cli -i "$IFACE" reassociate >/dev/null 2>&1
+      fi
+      ;;
+  DISCONNECTED)
+      # A scan here means the next association sees FPMS_Net and its priority
+      # wins, instead of latching onto whatever answered first.
+      say "link lost - scanning so the next pick sees $WANT"
+      /sbin/wpa_cli -i "$IFACE" scan >/dev/null 2>&1
+      ;;
+esac
+exit 0

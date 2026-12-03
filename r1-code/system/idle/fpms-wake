@@ -1,0 +1,22 @@
+#!/bin/bash
+# FPMS Rover 1 WAKE: undo fpms-sleep, in the safe order, and check each part came back.
+D=~/fpms-idle; cd $D
+source /opt/ros/humble/setup.bash; export ROS_DOMAIN_ID=21 FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fpms/fastdds-udp-only.xml
+set -u                       # after the ROS setup (it reads unset variables itself)
+say() { echo "$(date +%T) $*" | tee -a $D/sleep.log; }
+if [ -f $D/governors.saved ]; then while read p g; do echo $g | sudo -n tee $p/scaling_governor >/dev/null; done < $D/governors.saved; rm -f $D/governors.saved; fi
+if [ -f $D/paused.pids ]; then for pid in $(cat $D/paused.pids); do kill -CONT $pid 2>/dev/null; done; rm -f $D/paused.pids; fi
+say "paused processes resumed"
+say "CPU governors restored ($(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | sort | uniq -c | tr -s ' ' | tr '\n' ' '))"
+[ -f /tmp/fpms_volt_log.pid ] && kill $(cat /tmp/fpms_volt_log.pid) 2>/dev/null; rm -f /tmp/fpms_volt_log.pid
+if [ -f /tmp/fpms_esp_idle.pid ]; then kill -TERM $(cat /tmp/fpms_esp_idle.pid) 2>/dev/null; sleep 5; rm -f /tmp/fpms_esp_idle.pid; fi
+sudo -n systemctl start fpms-esp-alert; say "pump board firmware restarted, bridge started"
+sudo -n uhubctl -l 5-1 -p 3 -a on >/dev/null 2>&1; say "LiDAR USB power ON (its driver respawns and reconnects)"
+sudo -n systemctl start fpms-lidar-watchdog; say "LiDAR watchdog started"
+pgrep -f "lib/fpms_rover1/thermal_node" >/dev/null || { setsid nohup ros2 run fpms_rover1 thermal_node --ros-args -r __node:=thermal_node -p model:=p1 -p frame_id:=thermal -p publish_compressed:=true -p max_fps:=9.0 > $D/thermal.log 2>&1 < /dev/null & say "thermal camera node started"; }
+for s in /camera/set_laser_enable /camera/toggle_depth /camera/toggle_color; do
+  r=$(timeout 10 ros2 service call $s std_srvs/srv/SetBool "{data: true}" 2>&1 | grep -oE "success=(True|False)"); say "depth camera $s on: ${r:-no answer}"; sleep 1; done
+rm -f $D/SLEEPING
+sleep 12
+say "CHECK: scan $(timeout 6 ros2 topic hz /scan_fixed 2>/dev/null | grep -m1 -oE 'average rate: [0-9.]+') | depth $(timeout 6 ros2 topic hz /camera/depth/image_raw 2>/dev/null | grep -m1 -oE 'average rate: [0-9.]+') | colour $(timeout 6 ros2 topic hz /camera/color/image_raw 2>/dev/null | grep -m1 -oE 'average rate: [0-9.]+') | pump board $(timeout 8 ros2 topic echo --once --full-length /fpms/alert_link 2>/dev/null | grep -oE '\"alive\": [a-z]+')"
+say "AWAKE"

@@ -1,0 +1,17 @@
+[Unit]
+Description=FPMS Rover 1 dashboard (static page on :8095; the browser talks to rosbridge :9090)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ros2_ws/src/fpms_rover1/dashboard
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ubuntu
+Environment=ROS_DOMAIN_ID=21
+ExecStart=/usr/bin/python3 -u /home/ubuntu/dash-server
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

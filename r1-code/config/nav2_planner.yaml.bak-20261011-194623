@@ -1,0 +1,268 @@
+# Nav2 planning for FPMS Rover 1. PLANNER ONLY - no controller, no behaviour
+# tree. The team's standing decision is to keep Nav2's search and throw away
+# its controller, and nothing here contradicts that.
+#
+# Everything is in METRES. The map frame IS the arena frame: odom_node
+# publishes map->odom at the placed start pose, so arena mm / 1000 = map m.
+planner_server:
+  ros__parameters:
+    use_sim_time: false
+    expected_planner_frequency: 1.0
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_smac_planner/SmacPlannerHybrid"
+      tolerance: 0.10
+      downsample_costmap: false
+      allow_unknown: true
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      # THE REAL COST OF A 3.83 m TURNING RADIUS is search time, not geometry.
+      # At 5.0 s the planner timed out and returned best-so-far, and the
+      # symptom looked like bad tuning rather than a timeout: paths got WORSE
+      # as the heading resolution got FINER (96 bins -> 11.1 m for a 500 mm
+      # goal, 72 -> 7.8 m, 36 -> 2.2 m), because more heading layers meant a
+      # bigger search inside the same deadline. A 200 mm goal returned NO PATH
+      # at all.
+      #
+      # At 15.0 s, same radius: 200 mm -> 882 mm, 500 mm -> 1184 mm,
+      # 900 mm -> 896 mm (essentially optimal). This is a global planner that
+      # runs once per goal, so 15 s is affordable; a controller running at
+      # 20 Hz would not be.
+      max_planning_time: 15.0
+      # REEDS_SHEPP, not DUBIN. Dubins is forward-only; Reeds-Shepp may
+      # REVERSE, which is the difference between manoeuvring and not in a
+      # space smaller than the turning circle. Rover 1 reverses perfectly
+      # well - it is ROTATION it cannot do.
+      motion_model_for_search: "REEDS_SHEPP"
+      # At 2 deg/100 mm, one 5 deg bin costs 250 mm of travel - a fifth of the
+      # whole mat - so coarse bins quantise away most of the arena. 96 bins
+      # (3.75 deg) costs more search but matches what the chassis can resolve.
+      # 72 (5 deg), Nav2's recommended baseline. I raised this to 96 reasoning
+      # that the chassis resolves ~2 deg per 100 mm, but finer bins enlarge the
+      # search and MEASURED WORSE at every goal distance (500 mm goal: 11.1 m
+      # at 96 bins versus 7.8 m at 72, both before the timeout was fixed).
+      # Chassis resolution is not the binding constraint; search budget is.
+      angle_quantization_bins: 72
+      # THE PARAMETER THIS WHOLE EXERCISE IS ABOUT.
+      # Nav2's default is 0.40 m. Rover 1 MEASURES ~1.30 m, and this is set to
+      # the MEASURED value so the planner only ever returns paths the chassis
+      # can actually drive.
+      #
+      # I expected 1.30 to make planning impossible - a 90 deg turn at that
+      # radius sweeps 1300 mm forward AND 1300 sideways in a 1000 mm arena,
+      # and a single forward-only Dubins arc indeed finds nothing. IT PLANS
+      # ANYWAY, because Reeds-Shepp may REVERSE, and the search shuffles like
+      # a multi-point turn. Measured, same goals, same obstacles:
+      #
+      #   goal          r=0.30                r=1.30 (real)
+      #   M1 standoff    866 mm, all forward   1648 mm,  7 reverse steps
+      #   M2 standoff   1297 mm,  3 reverse    3175 mm,  9 reverse steps
+      #   M3 standoff   1151 mm,  4 reverse    2563 mm, 12 reverse steps
+      #
+      # So navigation is possible TODAY at ~2x the path length and 7-12
+      # direction changes. Each change costs time and re-exposes the heading
+      # drift, so a tighter chassis is still worth having - but it is an
+      # optimisation, NOT a blocker. Set 0.30 to see the target behaviour.
+      # MEASURED 2026-10-11, not estimated. Against a settled slam_toolbox
+      # pose (repeatable to 0.0 mm / 0.15 deg) with the /cmd_vel angular sign
+      # corrected, 0.6 s bursts of 140-175 mm:
+      #     +0.40 (left)  -> +3.63, +3.32 deg  ->  2665, 3014 mm
+      #     -0.40 (right) -> -1.81, -2.62 deg  ->  4368, 3300 mm
+      #     +0.60 (left)  -> +2.72, +3.30 deg  ->  3374, 2948 mm
+      # i.e. about 2 deg of heading per 100 mm travelled.
+      #
+      # THIS REPLACES 1.30, WHICH WAS WRONG BY A FACTOR APPROACHING THREE.
+      # Every path planned before today assumed a radius this chassis does not
+      # have, so those routes were not executable however good they looked -
+      # including the M1/M2/M3 standoff figures recorded on 2026-10-09.
+      #
+      # 3.83 is the RIGHT-turn radius, the worse of the two, and Smac takes a
+      # single symmetric value. Using the left-turn 2.84 would emit arcs the
+      # rover cannot follow when it has to turn right. Left is repeatably
+      # tighter (2839 vs 3834 mm, ~1.3x), which Smac cannot express - prefer
+      # left-hand routes when choosing between equal plans.
+      minimum_turning_radius: 3.83
+      # Nav2's note: analytic expansion should be 4-5x the minimum radius.
+      # 0.30 * 5 = 1.5 m, which an arena 1.2 m deep can just about host. At
+      # 1.30 m radius it would want 6.5 m, inside 1.2 - the tuning guidance
+      # itself stops making sense, which is the clearest sign the radius is
+      # wrong rather than the config.
+      # 3.5 stays. Raising it makes the planner shoot for the goal earlier,
+      # which sounds right at a large turning radius and measured WORSE:
+      # a 500 mm goal went 1184 -> 1852 mm at 10.0 and 1919 mm at 25.0.
+      analytic_expansion_ratio: 3.5
+      analytic_expansion_max_length: 1.5
+      # Reverse is not a fallback on this chassis, it is the mechanism. At a
+      # 3.83 m radius a 90 deg turn needs ~4.5 m of travel, which does not fit
+      # on a 1.2 m mat in any orientation, so reorienting REQUIRES shuffling.
+      # 2.0 priced that as something to avoid; 1.15 keeps a mild preference for
+      # going forwards without discouraging the manoeuvre the rover depends on.
+      reverse_penalty: 1.15
+      change_penalty: 0.0         # 0 keeps Hybrid-A* admissible (Nav2 default)
+      non_straight_penalty: 1.2
+      cost_penalty: 2.0
+      retrospective_penalty: 0.015
+      # 20.0 m was Nav2's default and it is absurd here: it builds an
+      # 800 x 800 cached heuristic table - 640,000 entries - for an arena
+      # 1.2 m deep, and the node sat in "Configuring" for over 30 s without
+      # finishing. The table should span the longest plan we will ever ask
+      # for, which across this arena corner to corner is ~1.6 m.
+      lookup_table_size: 2.0
+      cache_obstacle_heuristic: false
+      # SMOOTHING OFF. The smoother is not collision-aware, so it relaxes the
+      # path AFTER the search has validated it - and with the arena boundary now
+      # a lethal keepout mask, that put 1-2 path poses INSIDE keepout on three
+      # separate goals. A path that leaves the field is worse than a jagged one:
+      # nothing downstream re-checks it, and this arena has no walls to stop the
+      # rover physically.
+      smooth_path: false
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+
+# TOP LEVEL, NOT nested inside planner_server. The costmap is a SEPARATE
+# node (/global_costmap/global_costmap), so nesting it under planner_server
+# makes ROS ignore the whole block in SILENCE - no error, no warning. It ran
+# on defaults: a 5 x 5 m costmap with a static_layer waiting for a map that
+# never arrives, and robot_radius 0.1 instead of the measured 0.12.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: false
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_link
+      # MEASURED half-width, 120 mm. Not a guess and not Rover 2's 130.
+      robot_radius: 0.12
+      resolution: 0.025
+      # The arena, exactly: 1000 x 1200 mm with its origin at 0,0. NOT a
+      # rolling window - the field is fixed and known, and a rolling
+      # costmap would let the planner wander outside it.
+      rolling_window: false
+      # 1.0 x 1.2 m = the arena. I first typed 1 and 2, which would have
+      # built a 1 x 2 m costmap - 800 mm of phantom field beyond the mat,
+      # and the planner would happily route through it.
+      # INTEGERS, in metres. nav2_costmap_2d declares width/height as int and
+      # REJECTS a double outright - "parameter {height} is of type {integer},
+      # setting it to {double} is not allowed" - and the node ABORTS on
+      # startup. A 1200 mm arena therefore cannot be expressed exactly; 2 is
+      # the smallest legal value that covers it.
+      #
+      # CONSEQUENCE, AND IT MATTERS: the costmap is 1 x 2 m, so 800 mm of it
+      # lies BEYOND the mat. Nothing marks that region lethal, so the planner
+      # will route through it given a reason to. The proper bound is a static
+      # keepout map - which is exactly what Rover 2's stack uses (a Nav2
+      # KeepoutFilter mask), because this arena has NO physical walls for the
+      # scanner to see.
+      # [[TEAM: add the keepout mask before trusting a planned route]]
+      width: 4
+      height: 4
+      # FRAME ORIGIN, corrected 2026-10-11.
+      #
+      # This costmap was written for an arena frame whose origin sits on the
+      # mat corner, so it covered 0..1 x 0..2 m. The pose now comes from
+      # slam_toolbox, and ITS map frame is anchored wherever the rover happened
+      # to start - so the robot appeared at (-0.36, -0.43), outside the
+      # costmap, and the planner refused every request with "Robot is out of
+      # bounds of the costmap!".
+      #
+      # 4 x 4 m centred on the SLAM origin keeps the robot inside wherever it
+      # started on the mat. The cost is that the costmap now extends well
+      # beyond the arena with nothing marking the outside lethal, so the
+      # planner may still route off the mat. That bound has to come from a
+      # keepout mask, as it does on Rover 2 - this arena has no physical walls
+      # for the scanner to see.
+      # [[TEAM: add the keepout mask before trusting a planned route]]
+      origin_x: -2.0
+      origin_y: -2.0
+      track_unknown_space: false
+      plugins: ["obstacle_layer", "inflation_layer"]
+      # KEEPOUT FILTER. This arena has NO physical walls, so nothing in a scan
+      # marks where the mat ends - without this the planner will happily route
+      # off the field, and the costmap is now 4 x 4 m precisely because it had
+      # to be widened to contain the SLAM map origin.
+      #
+      # `filters` is a DIFFERENT list from `plugins`. A filter listed under
+      # plugins loads as a layer and quietly does nothing.
+      # KEEPOUT DISABLED. The mask was generated for the OLD carpet (bounds
+      # 1030 x 1230 mm); the carpet is now 1300 x 1950 mm, so the mask would
+      # forbid real field and permit real off-field. Regenerate it before
+      # re-enabling - a stale mask is worse than none.
+      # filters: ["keepout_filter"]
+      keepout_filter:
+        plugin: "nav2_costmap_2d::KeepoutFilter"
+        enabled: true
+        filter_info_topic: "/costmap_filter_info"
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        scan:
+          topic: /scan
+          sensor_frame: base_laser
+          data_type: "LaserScan"
+          marking: true
+          clearing: true
+          max_obstacle_height: 2.0
+          # Gated to the arena. The room is 5 m deep and 80% of the scan
+          # is furniture; without this the costmap fills with walls that
+          # are not in the arena at all.
+          obstacle_max_range: 1.6
+          raytrace_max_range: 2.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        # INFLATION WAS EATING THE ARENA.
+        # robot_radius 0.12 + inflation_radius 0.18 strips 0.30 m from every
+        # edge of a mat that is only ~1.18 x 1.38 m, leaving about 0.58 x 0.78 m
+        # genuinely free - and a 3.83 m turning radius cannot manoeuvre inside
+        # that. Measured with 0.18: a 300 mm goal cost 5557 mm and 12 direction
+        # changes, and 600 mm, 900 mm and a 90 deg turn all returned NO PATH.
+        #
+        # Inflation here is only COST SHAPING: Smac collision-checks the
+        # footprint against robot_radius itself, and the thing that must not be
+        # driven into - the edge of the field - is already lethal via the
+        # keepout mask. So a large inflation buys margin against obstacles that
+        # the planner already refuses, at the price of most of the mat.
+        # 0.06 keeps a shaping gradient just outside the footprint.
+        cost_scaling_factor: 5.0
+        inflation_radius: 0.06
+
+# --- keepout mask plumbing -------------------------------------------------
+# TOP LEVEL, like global_costmap. These are separate nodes; nested under
+# planner_server their parameters are ignored with no error at all.
+#
+# The mask itself is generated by /tmp/make_keepout.py, which measures the three
+# markers in the SLAM map frame and fits them against their known arena
+# positions - the map frame is anchored wherever the rover started, so the mat's
+# position in it is not knowable any other way.
+# REGENERATE THE MASK whenever slam_toolbox is restarted with a new map, or
+# whenever a marker is moved. A stale mask is worse than none: it forbids real
+# field and permits real off-field.
+filter_mask_server:
+  ros__parameters:
+    use_sim_time: false
+    frame_id: "map"
+    topic_name: "/keepout_filter_mask"
+    yaml_filename: "/home/ubuntu/arena_keepout.yaml"
+
+costmap_filter_info_server:
+  ros__parameters:
+    use_sim_time: false
+    # 0 = keepout. base 0.0 / multiplier 1.0 passes the mask value straight
+    # through, so a mask cell of 100 becomes lethal and 0 stays free.
+    type: 0
+    filter_info_topic: "/costmap_filter_info"
+    mask_topic: "/keepout_filter_mask"
+    # base 0.0 / multiplier 1.0 are MANDATORY for a keepout filter - Nav2
+    # checks them and refuses anything else:
+    #   "KeepoutFilter: For proper use of keepout filter base and multiplier
+    #    in CostmapFilterInfo must be set to 0.0 and 1.0 respectively"
+    # I tried 2.54 reasoning that a mask value of 100 would otherwise become
+    # cost 100 (expensive but passable) rather than 254 (lethal). Wrong: the
+    # filter marks keepout cells lethal itself, and these two values are how it
+    # recognises that it is being used as a keepout rather than a speed filter.
+    base: 0.0
+    multiplier: 1.0

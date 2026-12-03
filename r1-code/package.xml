@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>fpms_rover1</name>
+  <version>0.1.0</version>
+  <description>FPMS Rover 1 (Orange Pi 5 Max) ROS 2 nodes: LD19 LiDAR, Yahboom STM32 board, Thermal Master P1.</description>
+  <maintainer email="nwadhawan@gmail.com">FPMS</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>python3-serial</exec_depend>
+  <exec_depend>fpms_rover1_msgs</exec_depend>
+  <!-- THE NAVIGATION STACK THIS PACKAGE ACTUALLY DRIVES ON.
+       Declared so a fresh machine fails at rosdep time with a readable
+       message instead of at run time. A misconfigured controller presented
+       here as "the class dwb_core::DWBLocalPlanner ... does not exist" -
+       Nav2's silent fallback when the plugin it was told to load was not
+       found, which is a confusing way to learn a dependency is missing. -->
+  <exec_depend>nav2_mppi_controller</exec_depend>
+  <exec_depend>nav2_smac_planner</exec_depend>
+  <exec_depend>nav2_smoother</exec_depend>
+  <exec_depend>nav2_velocity_smoother</exec_depend>
+  <exec_depend>nav2_collision_monitor</exec_depend>
+  <exec_depend>nav2_costmap_2d</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

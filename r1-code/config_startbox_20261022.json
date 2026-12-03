@@ -1,0 +1,10 @@
+{
+ "anchor": [
+  221.16666666666666,
+  322.6666666666667,
+  2.4583319524318767
+ ],
+ "saved": "2026-10-22 20:00:07",
+ "from": "HOME scans taken just before M3-WORKS-ROUND-BOX-20261022 (runs 19:40, 19:52), through the same ScanMatcher and ~/arena_ref.npz; anchor string 7 mm / -2.5 deg",
+ "means": "reference-frame pose of the rover when it sat on HOME for the working runs"
+}

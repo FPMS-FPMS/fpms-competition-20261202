@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""EMERGENCY STOP. Zeroes the motors on the board itself, with no ROS at all.
+
+WHY THIS EXISTS. The Yahboom/Rosmaster board LATCHES the last motor command.
+Killing drive_node, killing every Nav2 node, or stopping the systemd unit does
+NOT stop the wheels - the board simply keeps driving the last duty it was told.
+On 2026-10-13 that meant the operator had to physically reset the board while
+every ROS process was already dead and the rover was still moving.
+
+drive_node has a CMD_VEL_TIMEOUT of 0.5 s, but that only fires while drive_node
+is ALIVE to notice. The moment it dies, the timeout dies with it, and nothing
+is left that can speak to the board.
+
+So this talks to the board directly, over raw serial, using the same frame
+drive_node uses:
+    [HEAD, DEVICE_ID, len, FUNC_MOTOR, m1, m2, m3, m4, checksum]
+    HEAD 0xFF, DEVICE_ID 0xFC, FUNC_MOTOR 0x10, checksum = sum(frame, 257-0xFC)
+with all four duties at zero. It needs no ROS, no workspace, no drive_node -
+only pyserial and the port - so it works when everything else is dead, which is
+exactly when it is needed.
+
+ORDER MATTERS. It kills anything that could re-command the board FIRST, then
+zeroes, then re-zeroes - otherwise a live controller just overwrites the stop
+on its next cycle.
+"""
+import glob
+import os
+import subprocess
+import sys
+import time
+
+HEAD, DEVICE_ID = 0xFF, 0xFC
+COMPLEMENT = 257 - DEVICE_ID
+FUNC_MOTOR = 0x10
+BAUD = 115200
+PORTS = ['/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0']
+
+
+def stop_frame():
+    c = [HEAD, DEVICE_ID, 0x00, FUNC_MOTOR, 0, 0, 0, 0]
+    c[2] = len(c) - 1
+    c.append(sum(c, COMPLEMENT) & 0xFF)
+    return bytes(c)
+
+
+def kill_commanders():
+    """Nothing may be left that can re-issue a motion command."""
+    # the drive itself (2026-10-25 code review): ~/m3-pursuit runs every FULL
+    # mission and chain and was missing here - it re-commanded on its next cycle
+    pats = ['python3 .*m3[-_]pursuit',
+            'fpms_rover1/drive_node',
+            'nav2_controller/controller_server',
+            'nav2_velocity_smoother/velocity_smoother',
+            'nav2_bt_navigator/bt_navigator']
+    killed = []
+    for p in pats:
+        r = subprocess.run(['pkill', '-9', '-f', p])
+        if r.returncode == 0:
+            killed.append(p.split('/')[-1])
+    return killed
+
+
+def main():
+    quiet = '--quiet' in sys.argv
+    killed = kill_commanders()
+    if killed and not quiet:
+        print('  killed: %s' % ', '.join(killed))
+    time.sleep(0.4)          # let them die before we write
+
+    try:
+        import serial
+    except ImportError:
+        print('  FATAL: pyserial missing - cannot reach the board')
+        return 2
+
+    frame = stop_frame()
+    # THE MOTOR FRAME GOES TO THE MOTOR BOARD, NOT TO EVERY SERIAL PORT.
+    # This used to sweep /dev/ttyUSB* as a catch-all, which meant it also wrote
+    # ff fc 07 10 ... into the CP2102 - the LD19 SCANNER. On 2026-10-14 three
+    # estops in a row left the lidar alive as a process but publishing nothing:
+    # /scan at 0.0 Hz, no map->base_link, preflight red, and it took a service
+    # restart to get it back. An e-stop that blinds the robot is its own
+    # hazard, and the sweep never helped anyway - the board is always at the
+    # 1a86 by-id path, which is the first entry below.
+    #
+    # The ttyUSB fallback is KEPT for the case the by-id symlink is missing,
+    # but only for ports that are not the scanner.
+    laser = os.path.realpath(
+        '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge'
+        '_Controller_0001-if00-port0')
+    ports = [p for p in PORTS if os.path.exists(p)]
+    if not ports:
+        ports = [q for q in sorted(glob.glob('/dev/ttyUSB*'))
+                 if os.path.realpath(q) != laser]
+    sent = []
+    for port in ports:
+        try:
+            with serial.Serial(port, BAUD, timeout=0.2) as ser:
+                for _ in range(25):
+                    ser.write(frame)
+                    ser.flush()
+                    time.sleep(0.02)
+            sent.append(port)
+            if not quiet:
+                print('  motors zeroed on %s  (frame %s)'
+                      % (port, frame.hex(' ')))
+        except Exception as exc:
+            if not quiet:
+                print('  %s: %s' % (port, str(exc)[:60]))
+    if not sent:
+        print('  FAILED to reach the board on any port - PULL THE POWER')
+        return 1
+    if not quiet:
+        print('  STOPPED')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

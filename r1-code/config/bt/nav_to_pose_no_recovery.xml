@@ -1,0 +1,23 @@
+<!--
+  Navigate to a pose: plan, follow, re-plan while driving. NO RECOVERIES.
+
+  The stock Nav2 tree recovers by spinning on the spot, backing up blindly and
+  clearing costmaps. THIS ROVER CANNOT SPIN - measured at full duty the wheels
+  turn at about 1 mm/s against four-wheel scrub - so a recovery branch would
+  stall the mission at the first difficulty and sit there grinding.
+
+  Replanning at 1 Hz is the recovery: if the rover is pushed off the path or
+  the keepout mask changes, the next plan starts from where it actually is.
+  If the goal is genuinely unreachable the action FAILS and says so, which is
+  the honest outcome for a rover with no way to extract itself.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <RateController hz="1.0">
+        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

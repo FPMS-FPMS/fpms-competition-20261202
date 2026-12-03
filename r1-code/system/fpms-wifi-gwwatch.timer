@@ -1,0 +1,10 @@
+[Unit]
+Description=FPMS: check every 20 s that FPMS_Net traffic flows
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=20
+AccuracySec=2
+
+[Install]
+WantedBy=timers.target
