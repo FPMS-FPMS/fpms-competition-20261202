@@ -174,3 +174,9 @@ Files: `r2-system/patches-20261204/water_refill.py` (8f3a3834) + diff + the fail
   - A refused face-forward turn hands over to M1 SIMPLE's drive onto HOME instead of exit 1.
 - **Earlier refill failures, for the record:** 11-28 forward stop at the bowl stand (fixed 12-02 by the saved water spot); 12-03 stall (fixed by NO-STALL 6e3ec46); 11-29 bridge/servo services down (pre-flight).
 - **Not driven yet** (operator: "Not now"). The next refill is the test.
+
+## 2026-12-04 18:1x: SkyWatch live Rover 2 feed back + one-tap REFILL PUMP 2 s button (operator)
+- **SkyWatch "no live data":** the page's Rover 2 feed had stopped on 11-27 20:03, when FPMS_Net moved from the Acer to fpmspc. The Acer's uplink could no longer reach Rover 2. The rebuilt uplink on fpmspc (`~/dev/fpms-skywatch-uplink/r2_uplink.py`) was never started, and it sent the token in the wrong place.
+  - Fix: the deployed worker checks the `x-skywatch-token` header, so the uplink now sends it there. It also sends the `type:"rover"` online heartbeat every 20 s, which drives the page's rover on/off banner.
+  - It now runs as the user service `fpms-r2-uplink` (enabled at boot). The token stays in `uplink.env` (not in this repo). Files: `hub/patches-20261204/`.
+- **Cortex Rover 2 page:** new **REFILL PUMP 2 s** button next to ▶ REFILL. It asks "Is the refill tube in the water?" first, then runs the existing `pump` action (`which: refill, secs: 2`), with no driving. It is disabled while a mission runs. This is a web-page change only, so no Cortex restart was needed. Diff: `hub/patches-20261204/pump-button-20261204.diff`. **Not pressed yet.**

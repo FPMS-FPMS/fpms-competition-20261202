@@ -1,0 +1,13 @@
+[Unit]
+Description=FPMS Rover 2 -> SkyWatch live uplink (runs on the fpmspc hub)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/dev/fpms-skywatch-uplink/uplink.env
+ExecStart=/usr/bin/python3 -u %h/dev/fpms-skywatch-uplink/r2_uplink.py
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

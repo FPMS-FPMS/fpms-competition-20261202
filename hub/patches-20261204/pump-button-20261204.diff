@@ -1,0 +1,42 @@
+--- panel_lidar.js.orig	2026-12-03 18:45:00.608085435 -0500
++++ panel_lidar.js	2026-12-04 18:10:32.166990224 -0500
+@@ -123,6 +123,8 @@
+   const bM1 = h('button', { class: 'go', text: '▶ M1 FULL' });
+   const bFirewall = h('button', { class: 'go', text: '▶ FIREWALL' });
+   const bRefill = h('button', { class: 'go', text: '▶ REFILL' });
++  // 2026-12-04 operator: "add a button on r2 where i can run refill pump for 2s" - one tap, no driving
++  const bFill2 = h('button', { text: 'REFILL PUMP 2 s', title: 'Runs the refill pump for 2 s. Rover 2 does not move. The tube must be in the water: never run the pump dry.' });
+   const bPre = h('button', { text: 'PRE-FLIGHT' });
+   const bReady = h('button', { text: 'ROBOT READY' });
+   const bReset = h('button', { text: 'RESET POSE' });
+@@ -168,7 +170,7 @@
+     ]),
+     h('div', { class: 'side' }, [
+       h('div', { class: 'card' }, [h('h3', { text: 'Run' }),
+-        h('div', { class: 'runrow' }, [bStop, bM2, bM1, bFirewall, bRefill, bReset, bSetHome, bAuto, bTimer, bDoze, bDeep, bWake, bPre, bCam]   /* 2026-12-02: ROBOT READY removed; PRE-FLIGHT back 19:2x (works since 18:49, read-only ~3 s); RESET M2 TIMER added */),
++        h('div', { class: 'runrow' }, [bStop, bM2, bM1, bFirewall, bRefill, bFill2, bReset, bSetHome, bAuto, bTimer, bDoze, bDeep, bWake, bPre, bCam]   /* 2026-12-02: ROBOT READY removed; PRE-FLIGHT back 19:2x (works since 18:49, read-only ~3 s); RESET M2 TIMER added */),
+         prob.el, msg, preBox, autoWhy]),
+       h('div', { class: 'card' }, [h('h3', { text: 'Status' }), h('div', { class: 'tags' }, [pRun, pHs, pBatt, pPose, pScan, pCam, pHome])]),
+       h('div', { class: 'card' }, [h('h3', { text: 'Water' }), waterBig, waterLine, h('div', { style: 'margin-top:6px' }, [bTankFull])]),
+@@ -264,6 +266,12 @@
+   armSlider.oninput = () => { armVal.textContent = armSlider.value; };
+   bSpray.onclick = () => pump('spray');
+   bFill.onclick = () => pump('refill');
++  bFill2.onclick = async () => {
++    if (!window.confirm('Refill pump 2 s\n\nIs the refill tube in the water? (never run the pump dry)')) return;
++    manualMsg.textContent = 'refill pump 2 s...';
++    const r = await call('mission', 'pump', { which: 'refill', secs: 2 });
++    manualMsg.textContent = r ? (r.detail || 'done') : 'refused - see the message above';
++  };
+   bPumpStop.onclick = () => pump('stop');
+   bPumpReset.onclick = () => pump('reset');
+   bArmSend.onclick = () => arm(parseInt(armSlider.value, 10));
+@@ -673,7 +681,7 @@
+     running = !!ms.running;
+     if (running) startErr = null;
+     prob.show(problemFrom(ms, startErr));
+-    for (const b of [bM1, bM2, bFirewall, bRefill, bSpray, bFill, bArmSend, ...armPresets]) b.disabled = running;
++    for (const b of [bM1, bM2, bFirewall, bRefill, bFill2, bSpray, bFill, bArmSend, ...armPresets]) b.disabled = running;
+     bStop.disabled = !running;
+     pRun.textContent = running ? ('running: ' + (ms.label || ms.mode) + ' ' + (ms.elapsed || 0).toFixed(0) + ' s') : 'idle';
+     pRun.className = 'tag ' + (running ? 'warn' : '');
