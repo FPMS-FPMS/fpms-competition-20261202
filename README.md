@@ -180,3 +180,18 @@ Files: `r2-system/patches-20261204/water_refill.py` (8f3a3834) + diff + the fail
   - Fix: the deployed worker checks the `x-skywatch-token` header, so the uplink now sends it there. It also sends the `type:"rover"` online heartbeat every 20 s, which drives the page's rover on/off banner.
   - It now runs as the user service `fpms-r2-uplink` (enabled at boot). The token stays in `uplink.env` (not in this repo). Files: `hub/patches-20261204/`.
 - **Cortex Rover 2 page:** new **REFILL PUMP 2 s** button next to ▶ REFILL. It asks "Is the refill tube in the water?" first, then runs the existing `pump` action (`which: refill, secs: 2`), with no driving. It is disabled while a mission runs. This is a web-page change only, so no Cortex restart was needed. Diff: `hub/patches-20261204/pump-button-20261204.diff`. **Not pressed yet.**
+
+## 2026-12-04 18:4x: FPMS Hub rebuilt on fpmspc + Rover 2 DEEP sleep camera fix
+- **FPMS Hub** (operator: "FPMS Hub stopped working" -> "Rebuild it on this Pi"). The old phone server lived on the Acer, which no longer runs FPMS_Net.
+  - New `~/fpms-hub/server.mjs` (node, no packages; user service `fpms-hub`, starts at boot) at `http://192.168.50.1:8780/hub/` (FPMS_Net) and `http://<fpmspc home Wi-Fi IP>:8780/hub/`.
+  - PIN login: the PIN is in `~/.config/fpms-hub/pin` on the hub, never in this repo. A 30-day cookie; 5 wrong PINs lock that address for 60 s.
+  - Cortex (127.0.0.1 only) is reached with Host/Origin rewritten. Requests with a foreign Origin are refused.
+  - A small script in the page sends rover addresses (192.168.50.x ports 9090/8095/8088) through `/hub/px/`, so the R2 tab works from home Wi-Fi too. No internet tunnel.
+  - Tested from the hub, from Rover 2 and over home Wi-Fi: login, page, actions, R2 rosbridge, R2 water status, and the page script's rewrites. **Not yet opened on a phone.**
+  - Files: `hub/patches-20261204/fpms-hub/`.
+- **Rover 2 DEEP sleep** (operator: "deep sleep button not working"): R2 commit 8288f44, `fpms-sleep` d637a09a.
+  - Cause: after the camera's port was switched off, the kernel kept the camera listed, and `fpms-rover-agent` re-opening it powered the port back on (55 s into DEEP). The LiDAR port stayed off.
+  - Fix: DEEP now releases the camera (`authorized`=0) before cutting power, and wake takes it back.
+  - Tested without driving: 60 s and 90 s untouched = off; WAKE = camera back in 6.9 s; DEEP through the Cortex action = ok.
+  - Not exercised: a mission started from this DEEP.
+  - Trap: `lsusb` or `uhubctl -l` status reads on R2 during DEEP also power the camera back on. Don't use them as checks.

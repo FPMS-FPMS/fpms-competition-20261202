@@ -1,0 +1,11 @@
+[Unit]
+Description=FPMS Hub - phone/iPad door into Cortex (:8780, PIN) - rebuilt on fpmspc 2026-12-04
+After=network-online.target fpms-cortex-backend.service
+
+[Service]
+ExecStart=/usr/local/bin/node %h/fpms-hub/server.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
