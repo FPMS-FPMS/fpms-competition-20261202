@@ -195,3 +195,11 @@ Files: `r2-system/patches-20261204/water_refill.py` (8f3a3834) + diff + the fail
   - Tested without driving: 60 s and 90 s untouched = off; WAKE = camera back in 6.9 s; DEEP through the Cortex action = ok.
   - Not exercised: a mission started from this DEEP.
   - Trap: `lsusb` or `uhubctl -l` status reads on R2 during DEEP also power the camera back on. Don't use them as checks.
+
+## 2026-12-04 18:43: full byte save of both rovers = release **SAVE-20261204**
+https://github.com/FPMS-FPMS/fpms-competition-20261202/releases/tag/SAVE-20261204 has 11 files.
+- Uploaded sizes match the local files. Downloaded back: the R2 bundle, R1 bundle and R1 system tar pass sha256.
+- Rover 2: bundle up to 8288f44; byte archive (2 parts) taken 18:13.
+- Rover 1: tag R1-SAVE-20261204b = d3db998; the watchdog fix 0587858 is a separate file.
+- Release notes explain what is in each file, how to join and check the parts, and what was left out (keys, histories, Wi-Fi configs).
+- The full hub byte archive stays on the hub (`~/fpms-staged/save-20261204-ALL/hub/`). So do R1's full private home copy and the R2 uncleaned archive.
