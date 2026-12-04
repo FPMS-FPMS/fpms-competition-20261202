@@ -104,3 +104,13 @@ Secrets scan before upload:
   - M1 from DEEP: fresh scans 0.9 s after power-on, wheels armed 4.03 s, sprayed, 43 mm / +0.5 deg, rc 0.
   - Both woke fully after the run, with 0 self-heal fixes.
 - **Not exercised:** a SENSOR-started run from sleep (zone sensors were unplugged). It uses the same run-* hook as the buttons.
+
+## 2026-12-03 18:56-19:03: Rover 2 Wi-Fi CUT test (operator item 2, "Yes, run it now") - no code changed
+Scripts in `r2-system/tests-20261203/`. `wifi_cut.sh` leaves FPMS_Net for 20 s and rejoins by itself, with a safety net.
+- **Standing still:** 192.168.50.105 removed for 20 s. Every local ROS topic held its full rate (LiDAR 9-10 Hz, odom 20, IMU 25, pose 2, camera 2). The LiDAR MQTT broker is local. Back 2 s after the reconnect.
+- **M2 drive with the cut at +8.5 to +28.5 s:**
+  - The warm M2 (its own service) drove, sprayed during the cut, and drove back.
+  - It ended 78 mm from HOME ("back home NO", rc 1). Cause: the final step corrects distance along HOME only (63 mm side error); not Wi-Fi.
+  - Cortex: exit 255 about 10 s into the cut (shared ssh keep-alive 15 s). It lost the rest of the narration and the spray count (said 2, really 3).
+- **Not tested:** a cut during a refill or a cold (non-warm) M1/M2.
+- **Battery (item 7, measurement only):** `batt_log.py` runs on Rover 2 for 24 h (`fpms-batt-log`), writing `~/fpms-batt-log-20261203.csv`.
