@@ -1,0 +1,5 @@
+[harness] ON {'odom': False, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+[harness] imu_turn_by returned +7.0
+[harness] RESULT asked +3.5: truth turned +6.4 (err +2.9) in 1.1 s, 11 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 97.4 = 5 mm from HOME, +7.4 deg from forward | path 0 mm, net yaw +6.4 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 0, pwm cmds 0, twists 11

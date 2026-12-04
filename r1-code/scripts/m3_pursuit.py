@@ -375,6 +375,9 @@ TURN_MIN_DPS = 6.0      # slowest in-place turn rate measured (8-11 deg/s typica
 # shift (2.16 deg, +-17% quantisation) and implied 1.43. Use large rotations.
 GYRO_OVERREAD = 1.00    # measured; see above
 GYRO_TOPIC = '/imu/data_raw'
+FUSED_WAIT_S = 8.0           # 2026-12-04: odom_node segfaulted at boot -> no /odom -> every M1 refused its first turn.
+                             # The launch now RESPAWNS odom_node (back ~2 s, data ~4-7 s): a turn waits for it only until
+                             # FUSED_WAIT_S after its last sample (or this node's start), then turns on the RAW GYRO.
 TURN_LEAD_MIN, TURN_LEAD_MAX = 0.0, 25.0
 STOP_SETTLE_S = 0.45            # Rover 2's FPMS_MISSION_STOP_SETTLE_S
 LEARNED_PATH = os.path.expanduser('~/.fpms_rover1_learned.json')
@@ -585,6 +588,13 @@ ST_NOT_FOLLOW_S = 0.3    # 2+ wheels clearly AGAINST the turn this long = anothe
 ST_COAST_S = 0.15        # first guess of the coast after zero (deg = rate * this); re-learned after every rotation
 
 
+def _micro_ok(n):
+    """micro_turn can measure: the fused heading, or (2026-12-04, no /odom) the integrated raw gyro."""
+    if hasattr(n, 'fused_yaw') and n.fused_yaw() is not None:
+        return True
+    return hasattr(n, 'gyro_heading') and n.gyro_heading() is not None
+
+
 class StrongTurnR1:
     """by(target deg, + = LEFT/CCW): rotate in place on the board's wheel-speed control; measure() = heading turned so
     far (deg, CCW +) or None. Logs all four wheels every second (SLEEPING / WRONG WAY / speed spread)."""
@@ -782,7 +792,7 @@ class StrongTurnR1:
             # 2026-12-02 #62: the 2nd rotation for an 8.2 deg remainder STALLED at ALL FOUR duty 80 (all four wheels 0)
             # after the 1st turned 9.7 - a remainder under ST_MICRO_RETRY_DEG goes to micro turns (board speed loop)
             small = abs(rem) < ST_ONE_SHOT_DEG or (k > 0 and abs(rem) < ST_MICRO_RETRY_DEG)
-            if small and hasattr(self.n, 'fused_yaw') and self.n.fused_yaw() is not None:
+            if small and _micro_ok(self.n):
                 # SMALL: micro turns, not a ~9 deg StrongTurn kick (the HOME undo turn rocked -4.5 -> -14.7 -> +13.5)
                 m_a = self.measure()
                 for j in range(MICRO_STEPS):
@@ -801,7 +811,7 @@ class StrongTurnR1:
             got = self.rotate(rem)
             if getattr(self, "stalled", False) and getattr(self, "stall_why", None) is None and got is not None \
                     and got * rem > 0 and abs(got) >= 3.0 \
-                    and abs(rem - got) < ST_MICRO_RETRY_DEG and hasattr(self.n, 'fused_yaw') and self.n.fused_yaw() is not None:
+                    and abs(rem - got) < ST_MICRO_RETRY_DEG and _micro_ok(self.n):
                 # 2026-12-02: it DID turn the right way, then stuck on the carpet short of the end (not jammed): finish
                 # the rest with micro turns (#59 set off 9.8 deg off after such a stall)
                 self.n.stop()
@@ -1394,22 +1404,26 @@ def lidar_face_center(n, zxy, win_deg=50.0, rmin=150.0, rmax=550.0):
 
 
 def micro_turn(n, deg):
-    """A small in-place turn closed on the board's fused heading (run_in_turn skips anything under RUN_IN_TOL)."""
-    y0 = n.fused_yaw()
+    """A small in-place turn closed on the board's fused heading (run_in_turn skips anything under RUN_IN_TOL); with no
+    /odom (odom_node down, 2026-12-04) on the integrated raw gyro instead."""
+    hd = n.fused_yaw
+    if hd() is None and hasattr(n, 'gyro_heading'):
+        hd = n.gyro_heading
+    y0 = hd()
     if y0 is None or abs(deg) < 0.5:
         return 0.0
     tw = Twist()
     tw.angular.z = 0.8 if deg > 0 else -0.8
     t0 = time.time()
     while time.time() - t0 < 2.5:
-        y = n.fused_yaw()
+        y = hd()
         if y is not None and abs(wrap(y - y0)) >= abs(deg) - MICRO_LEAD_DEG:
             break
         n.pub.publish(tw)
         time.sleep(CMD_DT)
     n.stop()
     time.sleep(0.6)
-    y = n.fused_yaw()
+    y = hd()
     return wrap(y - y0) if y is not None else 0.0
 
 
@@ -2737,6 +2751,8 @@ class Pursuit(Node):
         self.create_subscription(Odometry, '/odom', self._on_fodom, Q)
         self.gz = 0.0           # rad/s, latest raw yaw rate
         self.gz_t = 0.0
+        self.gyaw = 0.0         # 2026-12-04: the raw gyro INTEGRATED (deg, + = left) - the turns' heading with no /odom
+        self.node_t0 = time.time()
         try:
             from sensor_msgs.msg import Imu as _Imu
             self.create_subscription(_Imu, GYRO_TOPIC, self._on_imu, 20)
@@ -2960,8 +2976,11 @@ class Pursuit(Node):
         return (keep, n)
 
     def _on_imu(self, m):
-        self.gz = float(m.angular_velocity.z)
-        self.gz_t = time.time()
+        t, gz = time.time(), float(m.angular_velocity.z)
+        if 0.0 < t - self.gz_t <= 0.5:          # trapezoid, only across a fresh gap (a stale gyro adds nothing)
+            self.gyaw += math.degrees(0.5 * (gz + self.gz) * (t - self.gz_t)) / GYRO_OVERREAD
+        self.gz = gz
+        self.gz_t = t
 
     def _on_fodom(self, m):
         q = m.pose.pose.orientation
@@ -3006,6 +3025,15 @@ class Pursuit(Node):
             old = h[-2]
         dt = h[-1][0] - old[0]
         return wrap(h[-1][1] - old[1]) / dt if dt > 0.02 else None
+
+    def gyro_heading(self):
+        """The raw gyro integrated (deg, + = left), or None if the gyro is stale. No absolute zero: only DIFFERENCES
+        mean anything. The turns' measure when /odom (odom_node) is gone (2026-12-04)."""
+        dt = time.time() - self.gz_t
+        if dt > 0.5:
+            return None
+        # the gyro is 10 Hz: carry the last rate forward between samples (at 90 deg/s a sample is 9 deg of lag)
+        return self.gyaw + math.degrees(self.gz) * min(dt, 0.12) / GYRO_OVERREAD
 
     def gyro_dps(self):
         """Yaw rate in deg/s. GYRO_OVERREAD is 1.00 - the gyro reads true."""
@@ -3119,14 +3147,13 @@ class Pursuit(Node):
         print('  turn: %+.1f deg to heading %.0f - EQUAL POWER on all four motors (duty %d, soft start %d, tolerance %.1f)'
               % (err0, want, ST_PWM_DUTY, ST_PWM_START, ST_TOL_DEG))
         t_g = time.time()                           # 2026-11-16: the gyro is ~7.7 Hz; a fresh node's first sample lands
-        while self.gyro_dps() is None and time.time() - t_g < 3.0:   # ~1.6 s in (RUN HOME's first turn refused)
-            time.sleep(0.05)
+        while self.gyro_dps() is None and self.fused_yaw() is None and time.time() - t_g < 3.0:   # ~1.6 s in (RUN
+            time.sleep(0.05)                                                                       # HOME's first turn)
         if self.gyro_dps() is None:
-            print('  turn: NO GYRO on %s - refusing to turn. A closed loop on '
-                  'the pose freezes mid-rotation; that is the 16-second '
-                  'runaway of 2026-10-19.' % GYRO_TOPIC)
-            self.stop()
-            return want, err0
+            # 2026-12-04 (never refuse): the turn closes on the fused heading (/odom) - the raw gyro only cross-checks a
+            # mirrored heading. Without it a mirrored heading stops as WRONG WAY (safe). The turn refuses only when
+            # NOTHING measures it (no /odom either, below) - never on the pose: the 16-second runaway of 2026-10-19.
+            print('  turn: NO GYRO on %s - turning on the fused heading (/odom) alone' % GYRO_TOPIC, flush=True)
         if abs(err0) <= max(RUN_IN_TOL, lead):
             print('  turn: already within %.1f deg, nothing to do'
                   % max(RUN_IN_TOL, lead))
@@ -3141,16 +3168,32 @@ class Pursuit(Node):
         _eh = list(self.enc_hist)
         e0 = list(_eh[-1][1]) if _eh else None     # the four wheel counts at the start (STATIONARY HOLD)
         drift, drift_max = None, 0.0
-        t_w = time.time()          # a fresh node may not have /odom yet: wait up to 2 s, then refuse
-        while self.fused_yaw() is None and time.time() - t_w < 2.0:
-            time.sleep(0.05)
+        # 2026-12-04 (operator: "make sure it NEVER refuses again" + "build the raw gyro fallback too"): odom_node
+        # segfaulted at boot, /odom was silent all day and every M1 refused right here. The launch now RESPAWNS it (data
+        # back ~4-7 s): wait for it only while it can still be coming back (FUSED_WAIT_S after its last sample, or after
+        # this node started - a long-dead /odom costs no wait), then close the turn on the RAW GYRO (/imu/data_raw from
+        # the driver, independent of odom_node). The LiDAR re-aim below corrects what the raw gyro misses.
+        dl = max(self.fyaw_t, self.node_t0) + FUSED_WAIT_S
+        if self.fused_yaw() is None and time.time() < dl:
+            print('  turn: no fused heading on /odom - waiting up to %.1f s for odom_node (it restarts itself)'
+                  % (dl - time.time()), flush=True)
+            while self.fused_yaw() is None and time.time() < dl:
+                time.sleep(0.05)
         y0 = self.fused_yaw()      # the turn is measured on the board's FUSED heading
-        if y0 is None:
-            print('  turn: NO FUSED HEADING on /odom - refusing to turn')
-            self.stop()
-            return want, err0
+        if y0 is not None:
+            meas = lambda: (None if self.fused_yaw() is None else wrap(self.fused_yaw() - y0))
+        else:
+            g0 = self.gyro_heading()
+            if g0 is None:
+                print('  turn: NO FUSED HEADING on /odom AND NO GYRO on %s - nothing can measure the turn, refusing'
+                      % GYRO_TOPIC, flush=True)
+                self.stop()
+                return want, err0
+            print('  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)',
+                  flush=True)
+            meas = lambda: (None if self.gyro_heading() is None else wrap(self.gyro_heading() - g0))
         # ROVER 2's STRONGTURN (2026-11-15): bursts on the fused heading, no board PID, no drift hold, no lead
-        st = StrongTurnR1(self, lambda: (None if self.fused_yaw() is None else wrap(self.fused_yaw() - y0)), log=print)
+        st = StrongTurnR1(self, meas, log=print)
         ok_t, turned, why_t = st.by(err0, "turn")
         print('  turn: %s (%s)' % ("within %.1f" % ST_TOL_DEG if ok_t else "NOT within %.1f" % ST_TOL_DEG, why_t))
         # SETTLE, then let the LiDAR audit what the gyro claimed.

@@ -1,0 +1,29 @@
+[harness] ON {'odom': False, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: no fused heading on /odom - waiting up to 7.0 s for odom_node (it restarts itself)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    rotation 1: -31.0 to go -> turned -29.0, total -29.0 of -31.0
+  turn: within 3.0 (1 rotation(s), -2.0 off)
+  turn: gyro integrated -29.0 deg, settled pose moved -26.9 deg (93% agreement, same sign: yes)
+  turn: wanted 60, facing 64.1, residual -4.1 deg
+[harness]   turn_to(60.0) -> resid -4.1
+[harness] RESULT asked -31.0: truth turned -26.9 (err +4.1) in 9.1 s, 15 motion cmds
+  turn: +15.0 deg to heading 79 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    rotation 1: +15.0 to go -> turned +18.5, total +18.5 of +15.0
+    micro 1: -3.5 to go -> total +9.6 of +15.0
+    micro 2: +5.4 to go -> total +18.4 of +15.0
+    micro 3: -3.4 to go -> total +11.2 of +15.0
+  turn: NOT within 3.0 (1 rotation(s) + micro turns, +3.8 off)
+  turn: gyro integrated +11.2 deg, settled pose moved +9.6 deg (86% agreement, same sign: yes)
+  turn: wanted 79, facing 73.8, residual +5.4 deg
+[harness]   turn_to(79.1) -> resid +5.4
+  turn: +5.4 deg to heading 79 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: already within 6.0 deg, nothing to do
+[harness]   turn_to(79.1) -> resid +5.4
+  turn: +5.4 deg to heading 79 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: already within 6.0 deg, nothing to do
+[harness]   turn_to(79.1) -> resid +5.4
+[harness] RESULT asked +15.0: truth turned +9.6 (err -5.4) in 5.2 s, 47 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 73.8 = 5 mm from HOME, -16.2 deg from forward | path 0 mm, net yaw -17.2 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 6, pwm cmds 3, twists 53

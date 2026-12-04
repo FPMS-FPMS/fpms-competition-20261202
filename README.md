@@ -150,3 +150,17 @@ Files in `r2-system/patches-20261204/` (whole files, diffs, offline tests, the f
 - **Proving run 16:18 (M2 button), rc 0, 77 s:** the person was beside M2 again and nothing was within 150 mm, so it sprayed on the pose aim (-1.8 deg). The operator saw it hit the tree. It parked 54 mm off, the park fix drove it back on, and it finished 34 mm from HOME ("back home YES").
 - **Not exercised:** the new gate actually taking the tree (offline only), a second park-fix round, the M1/refill park fix (33e3738), the no-stall boost.
 - **Undo** on Rover 2: `git checkout R2-SAVE-20261203 -- m2-flawless/fpms_rover2/scripts/m2_run.py m2-flawless/fpms_rover2/fpms_rover2/mission.py`, then `sudo systemctl restart fpms-m1-warm fpms-m2-warm`.
+
+## 2026-12-04 16:3x: Rover 1 M1 NEVER REFUSES on a dead odom_node (operator: "M1 Failed to start! ... make sure it NEVER refuses again", "build the raw gyro fallback too", after M1 #86 "Good, save it") - tag `R1-SAVE-20261204` = ff2bbba
+- **Cause of M1 #82-#85 (15:40-15:53, zone 1):** `odom_node` segfaulted (exit -11) 2 s after boot (also on 1 earlier boot of 12) and had no respawn. `/odom` had 0 publishers, so every M1 refused its first turn ("NO FUSED HEADING on /odom - refusing to turn"). The boot check didn't test /odom and said READY.
+- **Fix:**
+  - `r1-code/launch/rover1_x1.launch.py` 9d49a693: odom_node respawn (2 s). Proven: kill -SEGV -> back in 2.2 s, data in 6.6 s.
+  - `r1-code/system/fpms-boot-ready` 3b1048c8: also checks /odom.
+  - `r1-code/scripts/m3_pursuit.py` 75658d34: RAW-GYRO FALLBACK. With no /odom a turn waits only while odom_node can still be respawning (8 s after its last sample), then turns on the integrated raw gyro. Micro turns use it too. A dead gyro with /odom alive also turns now. The only refusal left: neither sensor.
+- **Simulator** (`r1-code/tests-20261204/`, gyro at the real 10 Hz):
+  - old code with /odom dead = refused (today); new code: -31 -> -30.7, +90 -> +89.9, -120 -> -125.2;
+  - a respawn after 4.5 s waits, then the normal turn;
+  - /odom alive, the HOME finish and the refill sims are unchanged.
+- **Driven:** M1 #86 (16:29:54, zone 1 sensor): wheels 0.64 s after the alert, M1 313 mm, sprayed 6.56 s, HOME 12.8 s straight into the refill, 13 mm from HOME; turns -0.5 / +0.8 / +1.9 deg.
+- **NOT exercised on the rover:** a gyro-only turn (simulator only). The refill pump is still not verified by the tank sensor.
+- **Undo** on Rover 1: `git checkout R1-SAVE-20261203 -- launch/rover1_x1.launch.py scripts/m3_pursuit.py system/fpms-boot-ready`, copy fpms-boot-ready to /usr/local/bin, restart the warm units (idle) and the ROS stack.

@@ -1,0 +1,82 @@
+calibration on file (turn -92.7, bowl 226 mm) - SIMPLE mode turns exactly -90
+======================================================================
+  ROVER 1 WATER REFILL - Rover 2's sequence, mirrored
+======================================================================
+   arm S4 -> 15 (rest, for the turn - sent now, it settles during the pre-flight)
+  PASS on HOME (190, 242) hdg 91.0 - 5 mm / +1.0 deg from HOME
+  PASS pose lock ok, score 0.95
+  PASS arm servo topic /servo_s4 has the driver listening
+  PASS pump bridge listening on /fpms/pump/cmd
+  PASS the -80 deg turn to the water sweeps 103 mm clear (needs 15)
+  PASS the refill's own wall check (every LiDAR return): the -81 deg turn keeps 103 mm of air from here (needs 15)
+  PASS battery 12.00 V (needs 10.2 for the 90 deg turns - charge it)
+  WARN depth camera NOT streaming (0.0 Hz) - BLIND to the bowl's coordinate on the encoders
+  WARN raw gyro NOT live (0 samples in 1 s, 0 distinct) - the turns run on the board IMU (/odom)
+  -> 2 sensor(s) NOT working (depth camera, raw gyro) - the refill GOES without them (operator 2026-12-03)
+
+ROVER 2's REFILL (water_refill.py 21ef778) on Rover 1 - Rover 1's data + the stereo camera
+PUMP RESET: skipped - Rover 2's 60 s DEEPSLEEP is its water board's firmware; Rover 1's R1ESP has none
+   THE PERFECT REFILL: turns at board spin 50, the turn to the water -76.2 on the board IMU (true -78.2)
+   arm S4 -> 15 (rest, for the turn)
+
+heading to come back to: +90.0 (now +91.0)
+   turn check: the -78 deg turn keeps 103 mm of air from here (needs 15) - no step needed
+
+1. turn 76.2 RIGHT on the board IMU at spin 50 (the perfect refill: true 78.2), tolerance 8.0
+    turning -26.8 of -76.2 at 60 deg/s, BOARD SPIN 50 | wheels M1..M4 +1420 +1420 -1420 -1420 counts/s | all four the right way | speed spread 0%
+    turning -61.6 of -76.2 at 71 deg/s, BOARD SPIN 50 | wheels M1..M4 +1478 +1478 -1478 -1478 counts/s | all four the right way | speed spread 0%
+    rotation 1: -76.2 to go -> turned -75.2, total -75.2 of -76.2
+  board-IMU turn -76.2 deg (turn to the water): turned -75.2 (1 rotation(s), -1.0 off)
+   ok (-1.0 deg off), heading +15.8
+
+1b. S4 to 60 (measuring height): the STEREO camera measures the bowl (Rover 2 drove a fixed 293 mm)
+   arm S4 -> 60 (measuring height)
+   the depth camera is NOT streaming (pre-flight and now) - not measuring
+   NO BOWL SEEN - running BLIND to the bowl's coordinate (operator 2026-11-20)
+
+1b. S4 UP to 35 before driving to the water
+   arm S4 -> 35 (up for the drive)
+
+2. forward BLIND to the bowl's coordinate on the encoders: 85 mm (+~40 coast) - HOME x 190 -> x 315, where every good refill ended
+   heading held: -0.0 deg from the start of the approach
+   moved 103 mm (encoders), ends x ~293 | blind
+
+3. S4 ALL THE WAY DOWN - into the water (it stays down from here on)
+   arm S4 -> 0 (down in the water)
+
+4. refill 1000 ms + the board's ~1.05 s kick - auto-refill (never less than 1000)
+   pump kick-start: in R1ESP's firmware (v6), one command
+   -> /fpms/pump/cmd REFILL 1000
+   refill: pump ON then OFF - confirmed
+    pose caught up 0 mm / +0.0 deg in 3.0 s (6 (before the back-out))
+   TURN CHECK (turn 1 to the water + the straight approach, 14.5 s): raw gyro said dead, board IMU (fused) said -75.2, LiDAR -75.2 (91.0 -> 15.8)
+   6: scanner +103 mm right of HOME's x; landing on it after the turn back needs ~83 mm back (the plain back-out gives ~123)
+
+6. back 103 mm (the approach measured 103)
+   heading held: +0.0 deg from the start of the back-out
+   moved 101 mm back
+    pose caught up 0 mm / +0.0 deg in 2.9 s (6b)
+   6b (1): 17 mm left of HOME after the turn back (scanner +6, the turn moves it -23)
+
+7. turn 80 LEFT to face forward (absolute +90.0)
+   attempt 1: +74.2 deg off
+    turning +26.8 of +74.2 at 70 deg/s, BOARD SPIN 50 | wheels M1..M4 -1458 -1458 +1462 +1462 counts/s | all four the right way | speed spread 0%
+    rotation 1: +74.2 to go -> turned +72.0, total +72.0 of +74.2
+  board-IMU turn +74.2 deg (face forward (1)): turned +72.0 (1 rotation(s), +2.2 off)
+   facing forward: +2.2 deg off - good
+    pose caught up 0 mm / +0.0 deg in 3.0 s (face forward)
+   TURN CHECK (face-forward turn, 6.4 s): raw gyro said dead, board IMU (fused) said +72.0, LiDAR +72.0 (15.8 -> 87.8)
+    pose caught up 0 mm / +0.0 deg in 2.8 s (7b)
+
+7b. back onto HOME (1): 2 mm behind of it
+   on HOME
+
+8. prime the spray line: 500 ms at HOME
+   -> /fpms/pump/cmd SPRAY 500
+   prime: pump ON then OFF - confirmed
+
+finished at (192, 243) hdg 87.8 - 7 mm from HOME
+{"ok": true, "detail": "refilled 1000 ms (ROVER 2's refill: turn 80, forward 103, back 101) [WITHOUT (not working): depth camera, raw gyro]"}
+[harness] main() returned after 38.9 s
+
+[harness] gyro_dead: rc 0 | truth end (192, 243) hdg 87.8 = 7 mm from HOME, -2.2 deg from forward | path 204 mm, net yaw -3.2 | closest to a wall/bowl 203 mm | pump ['REFILL 1000', 'SPRAY 500'] | servo [0, 15, 35, 60] | spin cmds 40, pwm cmds 0, twists 135

@@ -204,6 +204,10 @@ def generate_launch_description():
         package='fpms_rover1',
         executable='odom_node',
         name='odom_node',
+        # 2026-12-04: odom_node SEGFAULTED (-11) 2 s after boot (also an earlier boot) and never came back -> no /odom =
+        # no fused heading -> every M1 refused its first turn ("NO FUSED HEADING on /odom"). Restart it like the LiDAR.
+        respawn=True,
+        respawn_delay=2.0,
         output='screen',
         parameters=[{
             'start_x_mm': LaunchConfiguration('start_x_mm'),

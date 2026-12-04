@@ -1,0 +1,8 @@
+[harness] ON {'odom': False, 'gyro': False}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO GYRO on /imu/data_raw - turning on the fused heading (/odom) alone
+  turn: NO FUSED HEADING on /odom AND NO GYRO on /imu/data_raw - nothing can measure the turn, refusing
+[harness]   turn_to(60.0) -> resid -31.0
+[harness] RESULT asked -31.0: truth turned +0.0 (err +31.0) in 3.4 s, 8 motion cmds
+
+[harness] no_heading: rc 0 | truth end (190, 242) hdg 91.0 = 5 mm from HOME, +1.0 deg from forward | path 0 mm, net yaw +0.0 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 0, pwm cmds 0, twists 8

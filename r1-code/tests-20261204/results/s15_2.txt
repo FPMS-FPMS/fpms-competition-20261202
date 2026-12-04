@@ -1,0 +1,19 @@
+[harness] ON {'odom': True, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+  turn: +15.0 deg to heading 106 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    rotation 1: +15.0 to go -> turned +17.2, total +17.2 of +15.0
+  turn: within 3.0 (1 rotation(s), -2.2 off)
+  turn: gyro integrated +17.2 deg, settled pose moved +17.2 deg (100% agreement, same sign: yes)
+  turn: wanted 106, facing 108.2, residual -2.2 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(106.0) -> resid -2.2
+[harness] RESULT asked +15.0: truth turned +17.2 (err +2.2) in 1.9 s, 12 motion cmds
+  turn: -15.0 deg to heading 93 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    rotation 1: -15.0 to go -> turned -17.0, total -17.0 of -15.0
+  turn: within 3.0 (1 rotation(s), +2.0 off)
+  turn: gyro integrated -17.0 deg, settled pose moved -17.0 deg (100% agreement, same sign: yes)
+  turn: wanted 93, facing 91.3, residual +2.0 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(93.2) -> resid +2.0
+[harness] RESULT asked -15.0: truth turned -17.0 (err -2.0) in 1.9 s, 12 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 91.3 = 5 mm from HOME, +1.3 deg from forward | path 0 mm, net yaw +0.3 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 0, pwm cmds 6, twists 18

@@ -1,0 +1,13 @@
+[harness] ON {'odom': False, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: no fused heading on /odom - waiting up to 7.0 s for odom_node (it restarts itself)
+  [harness] /odom BACK (respawn) 4.5 s after it went silent
+    rotation 1: -31.0 to go -> turned -30.7, total -30.7 of -31.0
+  turn: within 3.0 (1 rotation(s), -0.3 off)
+  turn: gyro integrated -30.7 deg, settled pose moved -30.7 deg (100% agreement, same sign: yes)
+  turn: wanted 60, facing 60.3, residual -0.3 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(60.0) -> resid -0.3
+[harness] RESULT asked -31.0: truth turned -30.7 (err +0.3) in 5.6 s, 16 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 60.3 = 5 mm from HOME, -29.7 deg from forward | path 0 mm, net yaw -30.7 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 7, pwm cmds 0, twists 9

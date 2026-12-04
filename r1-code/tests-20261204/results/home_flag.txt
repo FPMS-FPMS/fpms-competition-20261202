@@ -1,0 +1,9 @@
+[harness] argv ['m3-pursuit', 'HOME', '--go', '--then-refill']
+[harness] pose (190.0, 242.0, 91.0) - calling m.finish_home(n, [])
+  HOME: near HOME - NOT squaring up (--then-refill, operator 2026-12-03): the water refill turns straight to the bowl from here and ends on HOME facing 90
+  HOME: final pose (190, 242) hdg 91.0 = +4 mm x, -3 mm y, +1.0 deg from HOME (186, 245, 90)
+    pose (190, 242) hdg 91 | HOME 5 mm away, bearing 143, +52 off the nose
+[harness] motion commands during finish_home: spin 0, pwm 0, twist 0
+[harness] main() returned after 0.2 s
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 91.0 = 5 mm from HOME, +1.0 deg from forward | path 0 mm, net yaw +0.0 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 0, pwm cmds 0, twists 0

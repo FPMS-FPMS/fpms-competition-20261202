@@ -26,7 +26,7 @@ ECHO_S=${FPMS_BR_ECHO_S:-8}
 LOW_V=${FPMS_BR_LOW_V:-11.0}           # R1 cutoff 10.2 V; below 11.0 the turns sag (11-29)
 ONCE=0; [ "${1:-}" = "--once" ] && ONCE=1
 RESTARTS=0 V="" LINE="" BAD=""
-S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=-
+S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=- S_ODOM=-
 
 say() { if [ "$ONCE" = 1 ]; then echo "$*"; else logger -t fpms-boot-ready "$*"; fi; }
 echo1() { timeout "$ECHO_S" ros2 topic echo --once --no-daemon --spin-time 4 "$1" 2>/dev/null; }
@@ -54,8 +54,10 @@ car_type() {            # confirmed | failed | unknown - from the driver's own l
   else echo unknown; fi
 }
 check() {               # $1 = fast (stop at the first silent feed) | full
-  BAD="" S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=- V=""
+  BAD="" S_SCAN=- S_VOLT=- S_POSE=- S_RB=- S_CAR=- S_ODOM=- V=""
   if echo1 /scan >/dev/null; then S_SCAN=ok; else S_SCAN=silent; BAD="$BAD /scan"; [ "$1" = fast ] && return; fi
+  # 2026-12-04: odom_node segfaulted at boot and this check said READY - /odom = the fused heading every turn closes on
+  if echo1 /odom >/dev/null; then S_ODOM=ok; else S_ODOM=silent; BAD="$BAD /odom"; [ "$1" = fast ] && return; fi
   V=$(echo1 /voltage | awk '/^data:/{printf "%.1f", $2; exit}')
   if [ -n "$V" ]; then S_VOLT=ok; else S_VOLT=silent; BAD="$BAD /voltage"; [ "$1" = fast ] && return; fi
   if echo1 /fpms/arena_pose >/dev/null; then S_POSE=ok; else S_POSE=silent; BAD="$BAD /fpms/arena_pose"; [ "$1" = fast ] && return; fi
@@ -65,12 +67,12 @@ check() {               # $1 = fast (stop at the first silent feed) | full
 summary() {             # $1 = verdict text
   local low=""
   [ -n "$V" ] && low=$(awk -v v="$V" -v l="$LOW_V" 'BEGIN{if (v < l) print " LOW - charge it"}')
-  LINE="BOOT CHECK: $1 | LiDAR $S_SCAN | battery ${V:-?} V$low | pose $S_POSE | rosbridge $S_RB | motor init $S_CAR | stack restarts $RESTARTS"
+  LINE="BOOT CHECK: $1 | LiDAR $S_SCAN | odom $S_ODOM | battery ${V:-?} V$low | pose $S_POSE | rosbridge $S_RB | motor init $S_CAR | stack restarts $RESTARTS"
 }
 write_json() {          # $1 = verdict word
   [ "$ONCE" = 1 ] && return
-  printf '{"t": %s, "up_s": %s, "verdict": "%s", "scan": "%s", "voltage": "%s", "volts": %s, "pose": "%s", "rosbridge": "%s", "motor_init": "%s", "restarts": %s, "line": "%s"}\n' \
-    "$(date +%s)" "$(uptime_s)" "$1" "$S_SCAN" "$S_VOLT" "${V:-null}" "$S_POSE" "$S_RB" "$S_CAR" "$RESTARTS" "$LINE" \
+  printf '{"t": %s, "up_s": %s, "verdict": "%s", "scan": "%s", "odom": "%s", "voltage": "%s", "volts": %s, "pose": "%s", "rosbridge": "%s", "motor_init": "%s", "restarts": %s, "line": "%s"}\n' \
+    "$(date +%s)" "$(uptime_s)" "$1" "$S_SCAN" "$S_ODOM" "$S_VOLT" "${V:-null}" "$S_POSE" "$S_RB" "$S_CAR" "$RESTARTS" "$LINE" \
     > "$JSON.tmp" 2>/dev/null && mv -f "$JSON.tmp" "$JSON"
 }
 

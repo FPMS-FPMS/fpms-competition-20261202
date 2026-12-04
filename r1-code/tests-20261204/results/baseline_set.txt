@@ -1,0 +1,40 @@
+[harness] ON {'odom': True, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    rotation 1: -31.0 to go -> turned -32.6, total -32.6 of -31.0
+  turn: within 3.0 (1 rotation(s), +1.6 off)
+  turn: gyro integrated -32.6 deg, settled pose moved -32.6 deg (100% agreement, same sign: yes)
+  turn: wanted 60, facing 58.4, residual +1.6 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(60.0) -> resid +1.6
+[harness] RESULT asked -31.0: truth turned -32.6 (err -1.6) in 2.1 s, 17 motion cmds
+  turn: +90.0 deg to heading 148 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    turning +34.0 of +90.0 at 84 deg/s, BOARD SPIN 60 | wheels M1..M4 -1818 -1818 +1818 +1818 counts/s | all four the right way | speed spread 0%
+    rotation 1: +90.0 to go -> turned +90.2, total +90.2 of +90.0
+  turn: within 3.0 (1 rotation(s), -0.2 off)
+  turn: gyro integrated +90.2 deg, settled pose moved +90.2 deg (100% agreement, same sign: yes)
+  turn: wanted 148, facing 148.6, residual -0.2 deg
+  turn: pose exceeded the gyro by 0.01 deg - stored as the lead
+[harness]   turn_to(148.4) -> resid -0.2
+[harness] RESULT asked +90.0: truth turned +90.2 (err +0.2) in 2.8 s, 29 motion cmds
+  turn: -120.0 deg to heading 29 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    turning -30.3 of -120.0 at 71 deg/s, BOARD SPIN 60 | wheels M1..M4 +1551 +1551 -1551 -1551 counts/s | all four the right way | speed spread 0%
+    turning -73.9 of -120.0 at 88 deg/s, BOARD SPIN 60 | wheels M1..M4 +1923 +1923 -1923 -1923 counts/s | all four the right way | speed spread 0%
+    rotation 1: -120.0 to go -> turned -121.0, total -121.0 of -120.0
+  turn: within 3.0 (1 rotation(s), +1.0 off)
+  turn: gyro integrated -121.0 deg, settled pose moved -121.0 deg (100% agreement, same sign: yes)
+  turn: wanted 29, facing 27.6, residual +1.0 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(28.6) -> resid +1.0
+[harness] RESULT asked -120.0: truth turned -121.0 (err -1.0) in 3.2 s, 37 motion cmds
+  turn: +15.0 deg to heading 43 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+    rotation 1: +15.0 to go -> turned +24.8, total +24.8 of +15.0
+    micro 1: -9.8 to go -> total +10.1 of +15.0
+    micro 2: +4.9 to go -> total +19.3 of +15.0
+    micro 3: -4.3 to go -> total +11.0 of +15.0
+  turn: NOT within 3.0 (1 rotation(s) + micro turns, +4.0 off)
+  turn: gyro integrated +11.0 deg, settled pose moved +11.0 deg (100% agreement, same sign: yes)
+  turn: wanted 43, facing 38.7, residual +4.0 deg
+[harness]   turn_to(42.6) -> resid +4.0
+[harness] RESULT asked +15.0: truth turned +11.0 (err -4.0) in 5.5 s, 52 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 38.7 = 5 mm from HOME, -51.3 deg from forward | path 0 mm, net yaw -52.3 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 56, pwm cmds 4, twists 75

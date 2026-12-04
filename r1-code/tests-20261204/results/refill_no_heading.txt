@@ -1,0 +1,18 @@
+calibration on file (turn -92.7, bowl 226 mm) - SIMPLE mode turns exactly -90
+======================================================================
+  ROVER 1 WATER REFILL - Rover 2's sequence, mirrored
+======================================================================
+   arm S4 -> 15 (rest, for the turn - sent now, it settles during the pre-flight)
+  PASS on HOME (190, 242) hdg 91.0 - 5 mm / +1.0 deg from HOME
+  PASS pose lock ok, score 0.95
+  PASS arm servo topic /servo_s4 has the driver listening
+  PASS pump bridge listening on /fpms/pump/cmd
+  PASS the -80 deg turn to the water sweeps 103 mm clear (needs 15)
+  PASS the refill's own wall check (every LiDAR return): the -81 deg turn keeps 103 mm of air from here (needs 15)
+  FAIL NO heading sensor for the turns: the raw gyro is not live (0 samples in 1 s, 0 distinct) AND the board IMU (/odom) is silent
+  PASS battery 12.00 V (needs 10.2 for the 90 deg turns - charge it)
+  WARN depth camera NOT streaming (0.0 Hz) - BLIND to the bowl's coordinate on the encoders
+{"ok": false, "why": "pre-flight: NO heading sensor for the turns: the raw gyro is not live (0 samples in 1 s, 0 distinct) AND the board IMU (/odom) is silent [WITHOUT (not working): depth camera]"}
+[harness] main() returned after 8.1 s
+
+[harness] no_heading: rc 1 | truth end (190, 242) hdg 91.0 = 5 mm from HOME, +1.0 deg from forward | path 0 mm, net yaw +0.0 | closest to a wall/bowl 300 mm | pump [] | servo [15] | spin cmds 0, pwm cmds 0, twists 8

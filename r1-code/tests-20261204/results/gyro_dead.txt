@@ -1,0 +1,23 @@
+[harness] ON {'odom': True, 'gyro': False}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO GYRO on /imu/data_raw - turning on the fused heading (/odom) alone
+    rotation 1: -31.0 to go -> turned -30.7, total -30.7 of -31.0
+  turn: within 3.0 (1 rotation(s), -0.3 off)
+  turn: gyro integrated -30.7 deg, settled pose moved -30.7 deg (100% agreement, same sign: yes)
+  turn: wanted 60, facing 60.3, residual -0.3 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(60.0) -> resid -0.3
+[harness] RESULT asked -31.0: truth turned -30.7 (err +0.3) in 2.1 s, 16 motion cmds
+  turn: +90.0 deg to heading 150 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO GYRO on /imu/data_raw - turning on the fused heading (/odom) alone
+    turning +30.3 of +90.0 at 83 deg/s, BOARD SPIN 60 | wheels M1..M4 -1664 -1664 +1664 +1664 counts/s | all four the right way | speed spread 0%
+    turning +72.0 of +90.0 at 76 deg/s, BOARD SPIN 60 | wheels M1..M4 -1767 -1767 +1767 +1767 counts/s | all four the right way | speed spread 0%
+    rotation 1: +90.0 to go -> turned +92.2, total +92.2 of +90.0
+  turn: within 3.0 (1 rotation(s), -2.2 off)
+  turn: gyro integrated +92.2 deg, settled pose moved +92.2 deg (100% agreement, same sign: yes)
+  turn: wanted 150, facing 152.4, residual -2.2 deg
+  turn: pose exceeded the gyro by 0.00 deg - stored as the lead
+[harness]   turn_to(150.3) -> resid -2.2
+[harness] RESULT asked +90.0: truth turned +92.2 (err +2.2) in 2.9 s, 31 motion cmds
+
+[harness] gyro_dead: rc 0 | truth end (190, 242) hdg 152.4 = 5 mm from HOME, +62.4 deg from forward | path 0 mm, net yaw +61.4 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 29, pwm cmds 0, twists 18

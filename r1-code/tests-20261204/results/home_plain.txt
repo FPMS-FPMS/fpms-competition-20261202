@@ -1,0 +1,18 @@
+[harness] argv ['m3-pursuit', 'HOME', '--go']
+[harness] pose (190.0, 242.0, 91.0) - calling m.finish_home(n, [])
+
+  --- square up at HOME: turn -1 deg to face 90 (swept air inf, needs 35) ---
+    board-IMU turn -1.0: turned +0.0 (0 rotation(s), -1.0 off)
+    pose caught up 0 mm / +0.0 deg in 2.8 s (square-up)
+    on the board IMU: now +1.0 deg off 90
+
+  --- close on HOME: +3 mm along the heading, +4 mm sideways ---
+    pose caught up 0 mm / +0.0 deg in 3.0 s (before closing on HOME)
+    now +3 mm along the heading, +4 mm sideways
+    on HOME: +3 mm along the heading after 0 move(s)
+  HOME: final pose (190, 242) hdg 91.0 = +4 mm x, -3 mm y, +1.0 deg from HOME (186, 245, 90)
+    pose (190, 242) hdg 91 | HOME 5 mm away, bearing 143, +52 off the nose
+[harness] motion commands during finish_home: spin 0, pwm 0, twist 24
+[harness] main() returned after 8.5 s
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 91.0 = 5 mm from HOME, +1.0 deg from forward | path 0 mm, net yaw +0.0 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 0, pwm cmds 0, twists 24

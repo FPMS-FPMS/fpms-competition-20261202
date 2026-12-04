@@ -1,0 +1,82 @@
+[harness] ON {'odom': False, 'gyro': True}, node pose (190.0, 242.0, 91.0)
+  turn: -31.0 deg to heading 60 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    rotation 1: -31.0 to go -> turned -34.0, total -34.0 of -31.0
+  turn: within 3.0 (1 rotation(s), +3.0 off)
+  turn: gyro integrated -34.0 deg, settled pose moved -30.7 deg (90% agreement, same sign: yes)
+  turn: wanted 60, facing 60.3, residual -0.3 deg
+[harness]   turn_to(60.0) -> resid -0.3
+[harness] RESULT asked -31.0: truth turned -30.7 (err +0.3) in 2.1 s, 16 motion cmds
+  turn: +90.0 deg to heading 150 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    turning +35.6 of +90.0 at 90 deg/s, BOARD SPIN 60 | wheels M1..M4 -1841 -1841 +1841 +1841 counts/s | all four the right way | speed spread 0%
+    rotation 1: +90.0 to go -> turned +85.9, total +85.9 of +90.0
+    micro 1: +4.1 to go -> total +95.6 of +90.0
+    micro 2: -5.6 to go -> total +86.5 of +90.0
+    micro 3: +3.5 to go -> total +93.1 of +90.0
+  turn: NOT within 3.0 (1 rotation(s) + micro turns, -3.1 off)
+  turn: gyro integrated +93.1 deg, settled pose moved +89.9 deg (97% agreement, same sign: yes)
+  turn: wanted 150, facing 150.2, residual +0.1 deg
+[harness]   turn_to(150.3) -> resid +0.1
+[harness] RESULT asked +90.0: truth turned +89.9 (err -0.1) in 6.0 s, 62 motion cmds
+  turn: -120.0 deg to heading 30 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    turning -35.5 of -120.0 at 90 deg/s, BOARD SPIN 60 | wheels M1..M4 +1755 +1755 -1755 -1755 counts/s | all four the right way | speed spread 0%
+    turning -83.6 of -120.0 at 96 deg/s, BOARD SPIN 60 | wheels M1..M4 +2018 +2018 -2018 -2018 counts/s | all four the right way | speed spread 0%
+    rotation 1: -120.0 to go -> turned -120.1, total -120.1 of -120.0
+  turn: within 3.0 (1 rotation(s), +0.1 off)
+  turn: gyro integrated -120.1 deg, settled pose moved -113.3 deg (94% agreement, same sign: yes)
+  turn: wanted 30, facing 36.9, residual -6.7 deg
+[harness]   turn_to(30.2) -> resid -6.7
+  turn: -6.7 deg to heading 30 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    micro 1: -6.7 to go -> total -11.0 of -6.7
+    micro 2: +4.3 to go -> total -1.4 of -6.7
+    micro 3: -5.3 to go -> total -12.2 of -6.7
+  turn: NOT within 3.0 (0 rotation(s) + micro turns, +5.5 off)
+  turn: gyro integrated -12.2 deg, settled pose moved -11.9 deg (98% agreement, same sign: yes)
+  turn: wanted 30, facing 25.0, residual +5.2 deg
+[harness]   turn_to(30.2) -> resid +5.2
+  turn: +5.2 deg to heading 30 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: already within 6.0 deg, nothing to do
+[harness]   turn_to(30.2) -> resid +5.2
+[harness] RESULT asked -120.0: truth turned -125.2 (err -5.2) in 7.0 s, 72 motion cmds
+  turn: +15.0 deg to heading 40 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    rotation 1: +15.0 to go -> turned +25.0, total +25.0 of +15.0
+    micro 1: -10.0 to go -> total +8.7 of +15.0
+    micro 2: +6.3 to go -> total +19.6 of +15.0
+    micro 3: -4.6 to go -> total +10.5 of +15.0
+  turn: NOT within 3.0 (1 rotation(s) + micro turns, +4.5 off)
+  turn: gyro integrated +10.5 deg, settled pose moved +9.9 deg (94% agreement, same sign: yes)
+  turn: wanted 40, facing 34.8, residual +5.1 deg
+[harness]   turn_to(40.0) -> resid +5.1
+  turn: +5.1 deg to heading 40 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: already within 6.0 deg, nothing to do
+[harness]   turn_to(40.0) -> resid +5.1
+  turn: +5.1 deg to heading 40 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: already within 6.0 deg, nothing to do
+[harness]   turn_to(40.0) -> resid +5.1
+[harness] RESULT asked +15.0: truth turned +9.9 (err -5.1) in 5.5 s, 53 motion cmds
+  turn: -8.0 deg to heading 27 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    rotation 1: -8.0 to go -> turned -12.5, total -12.5 of -8.0
+    micro 1: +4.5 to go -> total -3.6 of -8.0
+    micro 2: -4.4 to go -> total -13.7 of -8.0
+    micro 3: +5.7 to go -> total -1.5 of -8.0
+  turn: NOT within 3.0 (1 rotation(s) + micro turns, -6.5 off)
+  turn: gyro integrated -1.5 deg, settled pose moved -1.4 deg (93% agreement, same sign: yes)
+  turn: wanted 27, facing 33.4, residual -6.6 deg
+[harness]   turn_to(26.8) -> resid -6.6
+  turn: -6.6 deg to heading 27 - EQUAL POWER on all four motors (duty 75, soft start 50, tolerance 3.0)
+  turn: NO FUSED HEADING on /odom (odom_node down) - turning on the RAW GYRO instead (never refuse)
+    micro 1: -6.6 to go -> total -11.4 of -6.6
+    micro 2: +4.9 to go -> total -2.7 of -6.6
+    micro 3: -3.8 to go -> total -11.2 of -6.6
+  turn: NOT within 3.0 (0 rotation(s) + micro turns, +4.7 off)
+  turn: gyro integrated -11.2 deg, settled pose moved -10.1 deg (90% agreement, same sign: yes)
+  turn: wanted 27, facing 23.3, residual +3.5 deg
+[harness]   turn_to(26.8) -> resid +3.5
+[harness] RESULT asked -8.0: truth turned -11.5 (err -3.5) in 9.3 s, 85 motion cmds
+
+[harness] baseline: rc 0 | truth end (190, 242) hdg 23.3 = 5 mm from HOME, -66.7 deg from forward | path 0 mm, net yaw -67.7 | closest to a wall/bowl 300 mm | pump [] | servo [] | spin cmds 50, pwm cmds 6, twists 232
