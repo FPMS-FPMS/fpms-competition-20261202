@@ -164,3 +164,13 @@ Files in `r2-system/patches-20261204/` (whole files, diffs, offline tests, the f
 - **Driven:** M1 #86 (16:29:54, zone 1 sensor): wheels 0.64 s after the alert, M1 313 mm, sprayed 6.56 s, HOME 12.8 s straight into the refill, 13 mm from HOME; turns -0.5 / +0.8 / +1.9 deg.
 - **NOT exercised on the rover:** a gyro-only turn (simulator only). The refill pump is still not verified by the tank sensor.
 - **Undo** on Rover 1: `git checkout R1-SAVE-20261203 -- launch/rover1_x1.launch.py scripts/m3_pursuit.py system/fpms-boot-ready`, copy fpms-boot-ready to /usr/local/bin, restart the warm units (idle) and the ROS stack.
+
+## 2026-12-04 17:4x: Rover 2 REFILL "never fails" (operator: "make sure rover water refill for r2 is good and never fails") - commit 655cae7, NOT yet driven
+Files: `r2-system/patches-20261204/water_refill.py` (8f3a3834) + diff + the failed 15:43 log.
+- **15:43 failure:** after the +102 deg turn the live pose put the water spot -20.3 deg off the nose. The 20 deg gate called the pose wrong, so it drove 433 mm on that line and stopped 150 mm beside the spot. It did not pump (never dry), exit 1. Then the face-forward turn was refused (something 60 mm beside it), exit 1 again.
+- **Now:**
+  - After the turn, a 20-45 deg miss is corrected when a second fresh scan fix agrees.
+  - At the water, more than 60 mm from the spot: back out 250 mm, re-aim on the live pose, drive in again, face the saved heading, square the distance. Up to 2 tries. It still pumps only within 80 mm.
+  - A refused face-forward turn hands over to M1 SIMPLE's drive onto HOME instead of exit 1.
+- **Earlier refill failures, for the record:** 11-28 forward stop at the bowl stand (fixed 12-02 by the saved water spot); 12-03 stall (fixed by NO-STALL 6e3ec46); 11-29 bridge/servo services down (pre-flight).
+- **Not driven yet** (operator: "Not now"). The next refill is the test.

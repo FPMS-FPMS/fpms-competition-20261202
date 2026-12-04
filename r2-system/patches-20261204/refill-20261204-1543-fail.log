@@ -1,0 +1,188 @@
+15:43:00 === WATER REFILL - turn, dip the tube, fill, come back   [~/run-refill --go]
+15:43:02 RELEASE: estop: no message (clear - cored publishes on change)
+15:43:02 POSE: fixed, 64 mm / -3.3 deg from HOME - kept
+15:43:03 20:43:03    0.0s ESP32 WATER SENSOR
+15:43:03 20:43:03    0.0s   sample 1: raw=37    pct=0   state=IDLE     tC=?
+15:43:03 20:43:03    0.5s   sample 2: raw=39    pct=1   state=IDLE     tC=?
+15:43:04 20:43:04    1.0s   sample 3: raw=37    pct=1   state=IDLE     tC=?
+15:43:04 20:43:04    1.5s   sample 4: raw=39    pct=1   state=IDLE     tC=?
+15:43:04 20:43:04    1.5s   ESP32 connected on ttyACM0
+15:43:04 20:43:04    1.5s   dry=7 full=3194 low=10 targ=70 fault=None
+15:43:04 20:43:04    1.5s   raw moved 2 counts across 4 samples
+15:43:06 20:43:06    2.7s 
+15:43:06 20:43:06    2.7s PRE-FLIGHT
+15:43:06 20:43:06    3.2s   LIDAR: LiDAR view clear (0 beams under 15 cm)
+15:43:07 20:43:07    3.7s   POSE: (914, 183) h +86.8 - 76 mm / -3.2 deg from HOME
+15:43:07 20:43:07    3.7s   estop  clear
+15:43:07 20:43:07    3.7s   bridge visible (/bridge_arm)
+15:43:07 20:43:07    3.7s   water  board talking
+15:43:07 20:43:07    4.2s   lidar  359 usable returns, median of 5 scans (need 120)
+15:43:07 20:43:07    4.2s   imu    live, -0.1 deg/s at rest
+15:43:07 20:43:07    4.2s   odom   live
+15:43:07 20:43:07    4.2s   camera live
+15:43:07 20:43:07    4.2s   space  nearest object is 108mm from the BODY
+15:43:07 20:43:07    4.2s   saw    13 cluster(s) on the floor
+15:43:07 20:43:07    4.2s             -138.0 deg     538 mm   719 mm wide  (85 returns)
+15:43:07 20:43:07    4.2s              -90.5 deg    2199 mm   268 mm wide  (8 returns)
+15:43:07 20:43:07    4.2s              -83.5 deg    3387 mm   295 mm wide  (6 returns)
+15:43:07 20:43:07    4.2s              -62.5 deg    2700 mm  1534 mm wide  (34 returns)
+15:43:07 20:43:07    4.2s              -24.5 deg     928 mm   242 mm wide  (16 returns)
+15:43:07 20:43:07    4.2s              -14.5 deg    1920 mm   101 mm wide  (4 returns)
+15:43:07 20:43:07    4.2s   /servo_s4 subscribers: 1
+15:43:07 20:43:07    4.3s   ahead now: 509mm (this is BEFORE the left turn)
+15:43:07 20:43:07    4.3s   a 140mm leg needs 440mm of it
+15:43:07 20:43:07    4.3s   WATER SPOT: (529, 220) facing +177.6 - the refill steers there on the live pose
+15:43:07 20:43:07    4.3s     from here: 387 mm away, bearing +174.5 (a turn of +87.7 from my heading +86.8)
+15:43:07 20:43:07    4.3s 
+15:43:07 20:43:07    4.3s PRE-FLIGHT OK
+15:43:07 20:43:07    4.4s   bridge ARMED (1 subscriber(s) matched)
+15:43:07 [TIMING: wheels armed 7.51 s after the start was pressed]
+15:43:07 20:43:07    4.4s 
+15:43:07 20:43:07    4.4s heading to come back to: +90.0
+15:43:07 20:43:07    4.4s 
+15:43:07 20:43:07    4.4s 0. forward 100mm first - room to turn (the booth wall is right behind HOME)
+15:43:08 20:43:07    4.5s    room: 310 mm in front of my body, 108 mm behind it - forward 110 mm to balance them for the turn
+15:43:08 20:43:07    4.5s   room to turn forward 110mm (wheel 104, cut at 75, scale x1.055)
+15:43:09 20:43:09    6.0s     coast was 22mm (lead now 25)
+15:43:09 20:43:09    6.0s     moved 103mm (wheel 98 x1.055), completed
+15:43:09 20:43:09    6.0s    moved 103mm (completed)
+15:43:09 20:43:09    6.0s 
+15:43:10 20:43:10    6.7s 1. turn +102.0 to face the water spot (529, 220), 401 mm away - pose (926, 279) h +86.5 - scan fix
+15:43:10 20:43:10    6.7s     object 208mm away and a +102.0 deg swing arcs 222mm - only -14mm would be left, short bursts
+15:43:10 20:43:10    6.7s     burst 1: +102.0 deg to go -> duty 50 for 0.76s (IMU-stopped, gap watched live)
+15:43:21 20:43:21   18.4s       gyro stop: 11.02s (body gap 42mm at +110 deg (live)), gyro x0.93 said 97.9 at the stop, 96.6 settled (coast 0.7)
+15:43:21 20:43:21   18.5s       scan match disagrees with the gyro prior (|+119.7| vs |+104.5|, 15.3 deg apart, gate 12) - treating it as an alias
+15:43:21 20:43:21   18.5s       the LiDAR missed this rotation - counting the gyro: +96.6 deg (x0.93)
+15:43:21 20:43:21   18.5s       chassis is turning at x1.63 of calibration (was x1.72)
+15:43:21 20:43:21   18.5s       delivered +96.6, total +96.6 of +102.0
+15:43:21 20:43:21   18.5s     object 150mm away - too close to reason about, short bursts
+15:43:21 20:43:21   18.5s     burst 2: +5.4 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+15:43:23 20:43:23   20.0s       gyro stop: 0.80s (time), gyro x0.93 said 1.7 at the stop, 0.3 settled (coast 0.7)
+15:43:23 20:43:23   20.1s       delivered +1.5, total +98.2 of +102.0
+15:43:23 20:43:23   20.1s     object 140mm away - too close to reason about, short bursts
+15:43:23 20:43:23   20.1s     burst 3: +3.8 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+15:43:24 20:43:24   21.4s       gyro stop: 0.58s (time), gyro x0.93 said 1.7 at the stop, 1.2 settled (coast 0.7)
+15:43:24 20:43:24   21.5s       delivered +0.7, total +98.9 of +102.0
+15:43:24 20:43:24   21.5s     object 140mm away - too close to reason about, short bursts
+15:43:24 20:43:24   21.5s     burst 4: +3.1 deg to go -> duty 50 for 0.23s (IMU-stopped, gap watched live)
+15:43:25 20:43:25   22.5s       gyro stop: 0.33s (gyro), gyro x0.93 said 2.4 at the stop, 1.6 settled (coast 0.7)
+15:43:26 20:43:26   22.7s       delivered +1.2, total +100.1 of +102.0
+15:43:26 20:43:26   22.7s     object 140mm away - too close to reason about, short bursts
+15:43:26 20:43:26   22.7s     burst 5: +1.8 deg to go -> duty 50 for 0.27s (IMU-stopped, gap watched live)
+15:43:27 20:43:27   23.6s       gyro stop: 0.18s (gyro), gyro x0.93 said 1.4 at the stop, 0.2 settled (coast 0.7)
+15:43:27 20:43:27   23.6s       delivered +1.0, total +101.1 of +102.0
+15:43:27 20:43:27   23.6s    ok (5 burst(s)), heading -168.9
+15:43:27 20:43:27   23.7s    pose (990, 201) h -162.0 - scan fix: the spot is -20.3 deg off my nose - over 20, the pose is wrong: NOT correcting
+15:43:27 20:43:27   23.7s 
+15:43:27 20:43:27   23.7s 1b. S4 UP to 75 before driving to the water
+15:43:27 20:43:27   24.0s   servo S4 -> 75 (sent 2x)
+15:43:29 20:43:29   26.0s 
+15:43:29 20:43:29   26.3s 2. forward 433mm to the water spot (it is 160 mm to my right) - pose (991, 206) h -161.5 - scan fix
+15:43:29 20:43:29   26.3s   approach the water forward 433mm (wheel 411, cut at 385, scale x1.055)
+15:43:33 20:43:33   29.6s     coast was 36mm (lead now 31)
+15:43:33 20:43:33   29.6s     LiDAR x-check discarded: it saw 356mm where the wheels said 421 - not the same object
+15:43:33 20:43:33   29.6s     moved 444mm (wheel 421 x1.055), completed
+15:43:33 20:43:33   29.6s    moved 444mm (completed)
+15:43:33 20:43:33   29.8s     ABORT: only -23mm of body clearance (floor 60) and even a -10.0 deg step would leave -58mm - stopping before contact
+15:43:33 20:43:33   29.8s    turned -19.6 to the saved heading: only -23mm of body clearance (floor 60) and even a -10.0 deg step would leave -58mm - stopping before contact
+15:43:33 20:43:33   30.2s    at the water (1): pose (582, 80) h -162.8 - scan fix - the spot is 9 mm ahead, 150 mm right (150 mm away)
+15:43:33 20:43:33   30.2s    from the turn to here: 427 mm on the live pose (the wheels said 444)
+15:43:33 20:43:33   30.2s    NOT PUMPING: the live pose puts me 150 mm from the water spot (over 80) - the tube may miss the bowl (never run the pump dry). Going home, spray count KEPT.
+15:43:33 20:43:33   30.5s   servo S4 -> 0 (sent 2x)
+15:43:35 20:43:35   32.5s 
+15:43:35 20:43:35   32.5s 6. back 427mm (the approach measured 427)
+15:43:35 20:43:35   32.5s   back off back 427mm (wheel 439, cut at 409, scale x0.974)
+15:43:39 20:43:39   35.7s     coast was 41mm (lead now 35)
+15:43:39 20:43:39   35.7s     LiDAR x-check discarded: it saw 370mm where the wheels said 450 - not the same object
+15:43:39 20:43:39   35.7s     moved 438mm (wheel 450 x0.974), completed
+15:43:39 20:43:39   35.7s    moved 438mm back (completed)
+15:43:39 20:43:39   36.2s    6b (1): 132 mm RIGHT of HOME (my own estimate: 6 mm left)
+15:43:39 20:43:39   36.2s   onto HOME's line forward 138mm (wheel 131, cut at 100, scale x1.055)
+15:43:41 20:43:41   37.7s     coast was 19mm (lead now 25)
+15:43:41 20:43:41   37.7s     moved 126mm (wheel 119 x1.055), completed
+15:43:41 20:43:41   37.7s    6b: moved 126 mm forward (completed)
+15:43:42 20:43:42   38.7s    6b (2): 36 mm RIGHT of HOME (my own estimate: 130 mm left)
+15:43:42 20:43:42   38.7s 
+15:43:42 20:43:42   38.7s 7. turn 80 RIGHT to face forward (absolute +90.0)
+15:43:42 20:43:42   38.7s    attempt 1: -101.1 deg off
+15:43:42 20:43:42   38.7s   face forward (1): heading -168.9 -> +90.0  (turn -101.1 deg)
+15:43:42 20:43:42   38.7s     object 128mm away - too close to reason about, short bursts
+15:43:42 20:43:42   38.7s     burst 1: -101.1 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+15:43:47 20:43:47   44.1s       gyro stop: 4.69s (body gap 60mm at -60 deg (live)), gyro x0.98 said 95.4 at the stop, 93.8 settled (coast 0.7)
+15:43:47 20:43:47   44.2s       chassis is turning at x1.11 of calibration (was x1.63)
+15:43:47 20:43:47   44.2s       delivered -93.6, total -93.6 of -101.1
+15:43:47 20:43:47   44.2s     ABORT: only 60mm of body clearance (floor 60) and even a -10.0 deg step would leave 15mm - stopping before contact
+15:43:47 20:43:47   44.2s    attempt 2: -7.5 deg off
+15:43:47 20:43:47   44.2s   face forward (2): heading +97.5 -> +90.0  (turn -7.5 deg)
+15:43:47 20:43:47   44.3s     ABORT: only 60mm of body clearance (floor 60) and even a -10.0 deg step would leave 15mm - stopping before contact
+15:43:47 20:43:47   44.3s    attempt 3: -7.5 deg off
+15:43:47 20:43:47   44.3s   face forward (3): heading +97.5 -> +90.0  (turn -7.5 deg)
+15:43:47 20:43:47   44.3s     ABORT: only 60mm of body clearance (floor 60) and even a -10.0 deg step would leave 15mm - stopping before contact
+15:43:47 20:43:47   44.3s    the nearest thing is 60 mm from my body BESIDE me (-60 deg) - moving forward/back cannot help
+15:43:47 20:43:47   44.3s    CANNOT TURN HERE: something is 60 mm from my body at -60 deg (0 = ahead, + = left, 180 = behind) - move it, or place me on the HOME mark with more room on that side
+15:43:47 20:43:47   44.3s    NOT facing forward after 3 attempts (-7.5 deg off) - not at HOME.
+15:43:47 20:43:47   44.4s   bridge DISARMED (1 subscriber(s) matched)
+15:43:47 20:43:47   44.4s 
+15:43:47 20:43:47   44.4s finished at pose (713, 235) heading +97.5 | odo fwd x1.055 rev x0.974 | gyro x0.97 | pos fixes 0/0 | heading fixes 0/0
+15:43:47 
+15:43:47 REFILL stopped early (exit 1) - NOT staying beside the water: driving HOME (the tube stays where it is)
+15:43:48 20:43:48    0.2s PRE-FLIGHT
+15:43:48 20:43:48    0.2s   estop  clear
+15:43:48 20:43:48    0.2s   bridge visible (/bridge_arm)
+15:43:48 20:43:48    0.2s   water  board talking
+15:43:49 20:43:49    1.3s   lidar  357 usable returns, median of 5 scans (need 120)
+15:43:49 20:43:49    1.3s   imu    live, -0.1 deg/s at rest
+15:43:49 20:43:49    1.3s   odom   live
+15:43:49 20:43:49    1.3s   camera live
+15:43:49 20:43:49    1.3s   space  nearest object is 53mm from the BODY
+15:43:49 20:43:49    1.3s   saw    12 cluster(s) on the floor
+15:43:49 20:43:49    1.3s             -147.0 deg     621 mm   676 mm wide  (67 returns)
+15:43:49 20:43:49    1.3s              -87.0 deg     434 mm   282 mm wide  (39 returns)
+15:43:49 20:43:49    1.3s              -64.0 deg     233 mm    24 mm wide  (7 returns)
+15:43:49 20:43:49    1.3s              -51.5 deg     436 mm   129 mm wide  (18 returns)
+15:43:49 20:43:49    1.3s              -40.5 deg     260 mm    14 mm wide  (4 returns)
+15:43:49 20:43:49    1.3s              -31.0 deg    1880 mm   131 mm wide  (5 returns)
+15:43:49 20:43:49    1.4s   bridge ARMED (1 subscriber(s) matched)
+15:43:50 20:43:50    1.8s TO HOME: at (846, 241) h +100.3 - 83 mm / -10.3 deg from HOME
+15:43:50 20:43:50    2.5s   HOME ROUTE 1: SHORTEST PATH at 240 mm clearance: 1 straight leg(s), 64 mm, nearest obstacle 252 mm (0.00 s)
+15:43:50 20:43:50    2.5s     leg 1: (848, 241) -> (842, 178)  64 mm, rear toward -95 deg
+15:43:50 20:43:50    2.5s   HOME TURN 1: heading +100.3 -> +84.7  (turn -15.6 deg)
+15:43:50 20:43:50    2.6s     object 93mm away - too close to reason about, short bursts
+15:43:50 20:43:50    2.6s     burst 1: -15.6 deg to go -> duty 50 for 0.18s (IMU-stopped, gap watched live)
+15:43:51 20:43:51    3.4s       gyro stop: 0.11s (body gap 28mm at -34 deg (live)), gyro x0.97 said 1.2 at the stop, 3.3 settled (coast 0.4)
+15:43:51 20:43:51    3.4s       chassis is turning at x0.23 of calibration (was x1.11)
+15:43:51 20:43:51    3.4s       delivered -3.3, total -3.3 of -15.6
+15:43:51 20:43:51    3.4s     object 76mm away - too close to reason about, short bursts
+15:43:51 20:43:51    3.4s     burst 2: -12.3 deg to go -> duty 50 for 0.54s (IMU-stopped, gap watched live)
+15:43:52 20:43:52    4.7s       gyro stop: 0.52s (body gap 59mm at -36 deg (live)), gyro x0.97 said 8.3 at the stop, 1.9 settled (coast 0.4)
+15:43:52 20:43:52    4.7s       delivered +3.3, total +0.0 of -15.6
+15:43:52 20:43:52    4.7s     object 94mm away - too close to reason about, short bursts
+15:43:52 20:43:52    4.7s     burst 3: -15.6 deg to go -> duty 50 for 0.69s (IMU-stopped, gap watched live)
+15:43:54 20:43:54    6.2s       gyro stop: 0.76s (body gap 49mm at -36 deg (live)), gyro x0.97 said 9.3 at the stop, 8.2 settled (coast 0.4)
+15:43:54 20:43:54    6.3s       chassis is turning at x0.21 of calibration (was x0.23)
+15:43:54 20:43:54    6.3s       delivered -9.8, total -9.8 of -15.6
+15:43:54 20:43:54    6.3s     ABORT: only 2mm of body clearance (floor 60) and even a -10.0 deg step would leave -2mm - stopping before contact
+15:43:54 20:43:54    6.3s   HOME TURN 1 refused (only 2mm of body clearance (floor 60) and even a -10.0 deg step would leave -2mm - stopping before contact) - making room: back 60 mm (1 of 2)
+15:43:54 20:43:54    6.3s   make room back 60mm (wheel 62, cut at 40, scale x0.974)
+15:43:55 20:43:55    7.5s     coast was 24mm (lead now 30)
+15:43:55 20:43:55    7.5s     moved 62mm (wheel 64 x0.974), completed
+15:43:56 20:43:56    7.9s   HOME TURN 1: heading +85.6 -> +84.7  (turn -0.9 deg)
+15:43:56 20:43:56    7.9s     already within 2.5 deg, not turning
+15:43:56 20:43:56    8.2s   HOME MOVE 1 back 3mm (wheel 3, cut at 40, scale x0.974)
+15:43:57 20:43:57    9.0s     moved 15mm (wheel 15 x0.974), SAFETY FLOOR: object at 191mm inside 200mm on 2 of the last 2 scans
+15:43:57 20:43:57    9.4s   HOME: there - (844, 164) h +87.5, 7 mm from the goal
+15:43:58 20:43:58    9.8s   PARK on HOME: heading +87.5 -> +90.0  (turn +2.5 deg)
+15:43:58 20:43:58    9.9s     ABORT: only -17mm of body clearance (floor 60) and even a +10.0 deg step would leave 1mm - stopping before contact
+15:43:58 20:43:58    9.9s   PARK on HOME refused (only -17mm of body clearance (floor 60) and even a +10.0 deg step would leave 1mm - stopping before contact) - making room: back 60 mm (1 of 2)
+15:43:58 20:43:58    9.9s   make room back 60mm (wheel 62, cut at 40, scale x0.974)
+15:43:58 20:43:58   10.6s     moved 8mm (wheel 9 x0.974), SAFETY FLOOR: object at 184mm inside 200mm on 2 of the last 2 scans
+15:43:59 20:43:59   11.0s   PARK on HOME: heading +88.0 -> +90.0  (turn +2.0 deg)
+15:43:59 20:43:59   11.0s     already within 2.5 deg, not turning
+15:44:01 20:44:01   12.9s TO HOME DONE: on HOME YES - (834, 168) h +88.3, 13 mm / +1.7 deg from HOME (live pose, 12 s)
+15:44:01 20:44:01   13.0s   bridge DISARMED (1 subscriber(s) matched)
+15:44:01   drive home finished (exit 0)
+15:44:01 Connection to 192.168.50.105 closed.
+15:44:01 === exit 1
+15:44:47 [SENSOR: ZONE2 ALERT ignored - M2 sensor cooldown (one sensor trip every 10 min - 3m56s left; the button still works)]
+15:45:31 [SENSOR: M2 sensor timer RESET by the operator (3m12s left) - the next zone 2 alert starts M2 at once]
+15:46:01 [SENSOR: ZONE2 ALERT (zone 2) -> M2 queued]

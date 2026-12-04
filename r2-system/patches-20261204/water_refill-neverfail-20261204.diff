@@ -1,0 +1,140 @@
+--- orig/water_refill.py	2026-12-04 17:14:33.480624995 -0500
++++ water_refill.py	2026-12-04 17:17:28.907393577 -0500
+@@ -578,6 +578,14 @@
+ SPOT_FACE_DEG = 4.0          # turn to the saved heading at the water only beyond this
+ SPOT_PUMP_MAX_MM = 80.0      # further than this from the spot = the tube may miss the bowl -> no pump (NEVER dry)
+ SPOT_MAX_MM = 900.0          # a spot further than this from the turn = a wrong file or pose -> the fixed turn + forward
++# 2026-12-04 operator "make sure rover water refill for r2 is good and never fails". The 15:43 refill did not pump: after
++# the +102 deg turn the live pose put the spot -20.3 deg off the nose, the 20 deg gate called the pose wrong, it drove
++# 433 mm on that line and stopped 150 mm beside the spot (the pose WAS right - it agreed at the water and on the way home).
++SPOT_AIM_MAX_DEG = 45.0      # after the turn: a miss up to this is corrected when TWO fresh scan fixes agree on it
++SPOT_AIM_AGREE_DEG = 5.0     # ...to within this
++SPOT_REAPPROACH_MM = 60.0    # at the water further than this from the spot: back out, re-aim on the live pose, drive in again
++REAPPROACH_TRIES = 2
++REAPPROACH_BACK_MM = 250.0   # how far it backs out before re-aiming (lever for the side error)
+ FIX_FRESH_S = 2.0            # a live fix older than this is not used to move (fpms_pose fix_age_s)
+ HOME_DONE_MM = 60.0          # 7c: on HOME = within this (m1_simple START_OK_MM) ...
+ HOME_DONE_DEG = 5.0          # ...and this (its square-up)
+@@ -1056,7 +1064,24 @@
+                 bxy, bh, _bfix, btxt = pose_best(node, chassis)
+                 if bxy is not None:
+                     miss = G.diff_deg(_bearing(bxy, spot[:2]), bh)
+-                    if abs(miss) > LIVE_FIX_MAX_DEG:
++                    if LIVE_FIX_MAX_DEG < abs(miss) <= SPOT_AIM_MAX_DEG and _bfix:
++                        # 2026-12-04: a big miss is real when a second fresh scan fix agrees (15:43: -20.3, not corrected,
++                        # it arrived 150 mm beside the spot and could not pump)
++                        chassis.stop(); chassis.pump(0.6)
++                        bxy2, bh2, bfix2, btxt2 = pose_best(node, chassis)
++                        miss2 = G.diff_deg(_bearing(bxy2, spot[:2]), bh2) if bxy2 is not None else None
++                        if bfix2 and miss2 is not None and abs(miss2 - miss) <= SPOT_AIM_AGREE_DEG:
++                            okc, _, whyc = turn.by(miss2, "finish the turn to the water spot (two fixes agree)",
++                                                   tol=TURN_TOL_DEG, allow_arc=False)
++                            if not okc:
++                                okc, _, whyc = _turn_with_room(turn, drive, bh2 + miss2, "finish the turn to the water spot")
++                            log("   %s: the spot is %+.1f deg off my nose (a second fresh fix says %+.1f) - turned it: %s"
++                                % (btxt, miss, miss2, "ok" if okc else whyc))
++                        else:
++                            log("   %s: the spot is %+.1f deg off my nose, a second fix says %s - they disagree: NOT "
++                                "correcting (the re-approach at the water catches it)"
++                                % (btxt, miss, "nothing" if miss2 is None else "%+.1f" % miss2))
++                    elif abs(miss) > LIVE_FIX_MAX_DEG:
+                         log("   %s: the spot is %+.1f deg off my nose - over %.0f, the pose is wrong: NOT correcting"
+                             % (btxt, miss, LIVE_FIX_MAX_DEG))
+                     elif abs(miss) > TURN_TOL_DEG:
+@@ -1154,6 +1179,70 @@
+                 if t0_xy is not None and bxy is not None:
+                     fwd_moved = G.dist_mm(t0_xy, bxy)           # the back-off retraces THIS (live), not the wheel count
+                     log("   from the turn to here: %.0f mm on the live pose (the wheels said %.0f)" % (fwd_moved, moved))
++                # 2026-12-04 operator "never fails": off the spot = back out, re-aim on the live pose, drive in again
++                for ra in range(1, REAPPROACH_TRIES + 1):
++                    if bxy is None or d_spot is None or d_spot <= SPOT_REAPPROACH_MM:
++                        break
++                    al, lt = _along_lat(bxy, bh, spot[:2])
++                    log("   RE-APPROACH %d of %d: %.0f mm from the water spot (%.0f mm %s of my line) - backing out "
++                        "%.0f mm, re-aiming on the live pose, driving in again (the tube stays up)"
++                        % (ra, REAPPROACH_TRIES, d_spot, abs(lt), "left" if lt > 0 else "right", REAPPROACH_BACK_MM))
++                    _okr, mvr, whyr = drive.go(REAPPROACH_BACK_MM, reverse=True, label="re-approach: back out",
++                                               floor_half_mm=BACKOFF_FLOOR_HALF_MM)
++                    log("   backed out %.0f mm (%s)" % (mvr, whyr))
++                    chassis.stop(); chassis.pump(0.5)
++                    bxy, bh, _bfix, btxt = pose_best(node, chassis)
++                    if bxy is None:
++                        log("   re-approach: no pose (%s) - stopping the re-approach" % btxt)
++                        d_spot = None
++                        break
++                    miss = G.diff_deg(_bearing(bxy, spot[:2]), bh)
++                    if abs(miss) > TURN_TOL_DEG:
++                        okr, _, whyr = turn.by(miss, "re-aim at the water spot", tol=TURN_TOL_DEG, allow_arc=False)
++                        if not okr:
++                            okr, _, whyr = _turn_with_room(turn, drive, bh + miss, "re-aim at the water spot")
++                        log("   re-aimed %+.1f deg at the spot (%s): %s" % (miss, btxt, "ok" if okr else whyr))
++                        chassis.stop(); chassis.pump(0.5)
++                        bxy, bh, _bfix, btxt = pose_best(node, chassis)
++                        if bxy is None:
++                            d_spot = None
++                            break
++                    t0_xy = bxy
++                    al, lt = _along_lat(bxy, bh, spot[:2])
++                    log("   re-approach: forward %.0f mm (the spot is %.0f mm %s of my line) - %s"
++                        % (max(0.0, al), abs(lt), "left" if lt > 0 else "right", btxt))
++                    if al >= 20.0:
++                        _okr, mvr, whyr = drive.go(al, label="re-approach the water", no_obstacle_guard=True)
++                        log("   moved %.0f mm (%s)" % (mvr, whyr))
++                    chassis.stop(); chassis.pump(0.5)
++                    bxy, bh, _bfix, btxt = pose_best(node, chassis)
++                    if bxy is not None and abs(G.diff_deg(spot[2], bh)) > SPOT_FACE_DEG:
++                        dh = G.diff_deg(spot[2], bh)
++                        okf, _, whyf = turn.by(dh, "face the water (saved heading %+.1f)" % spot[2], tol=TURN_TOL_DEG,
++                                               allow_arc=False)
++                        log("   turned %+.1f to the saved heading: %s" % (dh, "ok" if okf else whyf))
++                        chassis.stop(); chassis.pump(0.5)
++                    for s_try in range(1, SPOT_TRIES + 2):
++                        bxy, bh, _bfix, btxt = pose_best(node, chassis)
++                        if bxy is None:
++                            break
++                        al, lt = _along_lat(bxy, bh, spot[:2])
++                        d_spot = G.dist_mm(bxy, spot[:2])
++                        log("   at the water (re-approach %d, %d): %s - the spot is %.0f mm %s, %.0f mm %s (%.0f mm away)"
++                            % (ra, s_try, btxt, abs(al), "ahead" if al > 0 else "behind",
++                               abs(lt), "left" if lt > 0 else "right", d_spot))
++                        if abs(al) < SPOT_OK_MM or s_try > SPOT_TRIES:
++                            break
++                        if al > 0:
++                            _okc, mvc, whyc = drive.go(al, label="closer to the water", no_obstacle_guard=True)
++                        else:
++                            _okc, mvc, whyc = drive.go(-al, reverse=True, label="back to the water spot",
++                                                       floor_half_mm=BACKOFF_FLOOR_HALF_MM)
++                        log("   moved %.0f mm %s (%s)" % (mvc, "forward" if al > 0 else "back", whyc))
++                        chassis.stop(); chassis.pump(0.5)
++                    if t0_xy is not None and bxy is not None:
++                        fwd_moved = G.dist_mm(t0_xy, bxy)
++                        log("   from the re-aim to here: %.0f mm on the live pose" % fwd_moved)
+ 
+             # 2026-11-21 audit: nothing senses the bowl (under the LiDAR plane). A SHORT approach may leave the tube beside
+             # it: pumping then runs the refill pump dry, and Cortex would still reset the spray count to 0.
+@@ -1305,9 +1394,12 @@
+             # 2026-11-22 (return-only 23:39: refused by 1 mm, 59 vs 60): make room and turn again, as turn 1 does
+             _turn_with_room(turn, drive, h0, "face forward")
+             off = G.diff_deg(h0, pose.heading)
++        skip_7b = False
+         if abs(off) > STEP7_OK_DEG:
+-            log("   NOT facing forward after 3 attempts (%+.1f deg off) - not at HOME." % off)
+-            return 1
++            # 2026-12-04 operator "never fails": was "return 1" here (15:43, 11-28: something beside the rover blocked the
++            # last degrees). M1 SIMPLE's drive onto HOME (7c) makes room, reverses onto HOME and squares up + park fix.
++            log("   NOT facing forward after 3 attempts (%+.1f deg off) - 7c: M1 SIMPLE drives onto HOME" % off)
++            skip_7b = True
+         if abs(off) > 2.0:
+             # 2026-11-22 (B): the last few degrees refused beside the wall - go on onto HOME, never strand 10 cm out
+             log("   %+.1f deg off after 3 attempts (the last degrees refused) - within %.0f: going on onto HOME"
+@@ -1316,8 +1408,8 @@
+         # 3.8 deg off the HOME mark (measured against the saved HOME view). Square up on
+         # the LIVE pose (room scan-matched) before the straight move onto HOME.
+         pose_at_home(node, chassis, any_heading=True)
+-        live_ok = True
+-        if LIVE_H is not None:
++        live_ok = not skip_7b
++        if LIVE_H is not None and not skip_7b:
+             d_live = G.diff_deg(90.0, LIVE_H)
+             # 2026-11-12 operator "ending went out of bounds": the gyro had it +0.7 deg off, the
+             # live pose (scan match had just aliased) said -23.2 and it turned 23 deg off HOME.
