@@ -1,0 +1,89 @@
+--- orig/m1_simple.py	2026-12-03 20:54:41.593776729 -0500
++++ m1_simple.py	2026-12-03 21:00:19.230642015 -0500
+@@ -66,6 +66,14 @@
+ CLEARS = (240.0, 200.0, 170.0)  # A* clearance, scanner to any LiDAR point: 240 = turn anywhere (nose corner 238)
+ EDGE_MM = 140.0               # the scanner stays this far inside the carpet edge (body half-width 130)
+ START_OK_MM = 60.0            # back at the start = within this
++# 2026-12-03 operator "fix the park turn shifting it off home": the turn in place pivots ahead of the scanner (the pose
++# point is the scanner, 40 mm behind the body centre), so the 90 deg PARK turn moves the pose 17-113 mm (fpms_pose
++# "TURN CLOSED ... pose moved", 12-03; the 20:41 refill ended 93-99 mm off HOME). After the park the LIVE pose decides:
++PARK_OK_MM = 40.0             # parked = within this of HOME
++PARK_ROUNDS = 2               # correction rounds after the park turn
++PARK_SETTLE_S = 1.2           # the turn's own scan fix lands ~1 s after it closes
++PARK_SIDE_MIN_MM = 45.0       # a side error >= this: turn - straight - turn back (the two turns' shifts CANCEL)
++PARK_ALONG_MIN_MM = 30.0      # an error along the heading >= this: straight back / forward onto HOME
+ MIN_LEG_MM = 45.0
+ MAX_LEGS = 8
+ WATCH_EVERY_MM = 50.0
+@@ -404,6 +412,7 @@
+         if G.dist_mm(p[:2], G.HOME_XY) <= 250.0:
+             self.face(G.HOME_HEADING_DEG, "PARK on HOME")
+             p = self.live(0.6)
++            p = self.park_fix(p)                 # 2026-12-03: the park turn's own shift, corrected on the live pose
+         d, e = G.dist_mm(p[:2], G.HOME_XY), G.diff_deg(G.HOME_HEADING_DEG, p[2])
+         ok = d <= START_OK_MM and abs(e) <= 5.0
+         self.log("TO HOME DONE: on HOME %s - (%.0f, %.0f) h %+.1f, %.0f mm / %+.1f deg from HOME (%s, %.0f s)"
+@@ -411,6 +420,55 @@
+                     time.time() - t0))
+         return 0 if ok else 1
+ 
++    def park_fix(self, p, goal=None, name="HOME", heading=None):
++        """2026-12-03 operator "fix the park turn shifting it off home". The PARK turn pivots ahead of the scanner, so
++        it lands the pose point off HOME. Measure on the settled LIVE pose: a side error by turn - straight - turn back
++        (turning there and back about the same centre cancels the shift), the error along the heading by a straight move.
++        Up to PARK_ROUNDS. Dead reckoning cannot see the shift - then nothing is done. Never refuses (a refused move just
++        ends the fixing; the rover is on or near HOME either way). goal = HOME (to_home) or M1/M2's own start."""
++        goal = tuple(G.HOME_XY) if goal is None else tuple(goal)
++        if self.dr:
++            return p
++        for r in range(1, PARK_ROUNDS + 1):
++            p = self.live(PARK_SETTLE_S)
++            if self.dr:
++                return p
++            dx, dy = goal[0] - p[0], goal[1] - p[1]
++            if math.hypot(dx, dy) <= PARK_OK_MM:
++                if r > 1:
++                    self.log("  PARK FIX: on %s - (%.0f, %.0f) h %+.1f, %.0f mm" % (name, p[0], p[1], p[2], math.hypot(dx, dy)))
++                return p
++            hr = math.radians(p[2])
++            park_h = G.HOME_HEADING_DEG if heading is None else heading   # the park heading: turn back to it
++            along = dx * math.cos(hr) + dy * math.sin(hr)            # + = HOME is ahead
++            side = -dx * math.sin(hr) + dy * math.cos(hr)            # + = HOME is to the LEFT
++            self.log("  PARK FIX %d: (%.0f, %.0f) h %+.1f is %.0f mm off %s - %.0f mm %s, %.0f mm %s"
++                     % (r, p[0], p[1], p[2], math.hypot(dx, dy), name, abs(along), "ahead" if along > 0 else "behind",
++                        abs(side), "left" if side > 0 else "right"))
++            moved_any = False
++            if abs(side) >= PARK_SIDE_MIN_MM:
++                b = p[2] + (90.0 if side > 0 else -90.0)
++                if not self.face(b, "park fix: face %s" % ("left" if side > 0 else "right")):
++                    self.face(park_h, "park fix: face forward again")
++                    return self.live(0.6)
++                # the side error measured BEFORE this turn: this turn's shift and the turn back's cancel, so the
++                # straight move is exactly the side error (measuring after the turn would leave the turn back's shift)
++                _, mv, why = self.drive.go(abs(side), label="park fix: across onto HOME's line", no_wait=True)
++                self.log("  park fix: moved %.0f of %.0f mm across (%s)" % (mv, abs(side), why))
++                self.face(park_h, "park fix: face forward again")
++                moved_any = True
++                p = self.live(PARK_SETTLE_S)
++                dx, dy = goal[0] - p[0], goal[1] - p[1]
++                hr = math.radians(p[2])
++                along = dx * math.cos(hr) + dy * math.sin(hr)
++            if abs(along) >= PARK_ALONG_MIN_MM:
++                _, mv, why = self.drive.go(abs(along), reverse=along < 0, label="park fix: onto %s" % name, no_wait=True)
++                self.log("  park fix: moved %.0f of %.0f mm %s (%s)" % (mv, abs(along), "back" if along < 0 else "forward", why))
++                moved_any = True
++            if not moved_any:
++                break                                # off HOME by less than one drivable move - leave it
++        return self.live(PARK_SETTLE_S)
++
+     def locate_m2(self):
+         """Step 2 part 2: find M2 LIVE from the start (m2_finder: map coordinate + camera + IMU; nothing moves while it
+         looks). Not confirmed = drive to its survey coordinate anyway - the close-in looks for the trunk there by LiDAR
+@@ -483,6 +541,7 @@
+             self.log("PARK: square up to the start heading %+.1f (shortest way)" % sh)
+             self.face(sh, "PARK")
+             p = self.live(0.6) or p
++            p = self.park_fix(p, (sx, sy), "the start", sh)   # 2026-12-03: the park turn's own shift, on the live pose
+         dt = time.time() - t0
+         if p is None:
+             self.log("%s DONE: sprayed %s, return stopped - no live pose at the end (%.0f s)" % (label, sprayed, dt))

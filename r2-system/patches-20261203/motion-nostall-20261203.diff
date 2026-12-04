@@ -1,0 +1,84 @@
+--- orig/motion-m2flawless.py	2026-12-03 20:30:32.321643939 -0500
++++ pkg/fpms_rover2/motion.py	2026-12-03 20:33:37.721406201 -0500
+@@ -742,6 +742,20 @@
+                           # A correction is only worth taking from a witness
+                           # that already agrees with you.
+ DRIVE_STALL_S = 3.0
++# 2026-12-03 operator ("nothing was holding it back / it should never refuse to move because of STALLING"): the refill's
++# approach crawled 29 mm in 6 s at the fixed duty 26 (battery 11.4 V) and was given up as "stalled at 37mm". Like Rover 1
++# ("a stuck wheel gets more duty smoothly"), a leg that is CRAWLING (slower than DRIVE_SLOW_MMPS; normal at duty 26 is
++# 60-120 mm/s) now gets MORE DUTY, smoothly, and eases back once it is moving properly. A stall is only called when it
++# does not move even at the top duty (a real block) - and the last DRIVE_NO_BOOST_LAST_MM of a leg never boosts:
++# pressing on the bowl's stand there = arrived (water_refill STALL_AT_WATER_MM).
++DRIVE_BOOST_AFTER_S = 0.6     # the leg's own acceleration first
++DRIVE_SPEED_WIN_S = 0.5       # speed measured over this window of wheel travel
++DRIVE_SLOW_MMPS = 35.0        # slower than this = crawling -> add duty
++DRIVE_FAST_MMPS = 70.0        # faster than this = moving properly -> ease the extra duty off
++DRIVE_BOOST_RATE = 10.0       # duty counts per second while crawling
++DRIVE_BOOST_MAX = 20.0        # on top of DRIVE_DUTY: 26 -> 46 at most (the turns run at 50)
++DRIVE_BOOST_EASE = 5.0        # duty counts per second back off while moving properly
++DRIVE_NO_BOOST_LAST_MM = 60.0
+ 
+ 
+ def patient_go(drive, distance_mm, reverse=False, label="", stop_when=None, no_wait=False, floor_half_mm=None, no_obstacle_guard=False):
+@@ -837,6 +851,7 @@
+         t0 = time.time()
+         last_mm, last_t = 0.0, t0
+         ok, why = True, "completed"
++        boost, boost_peak, t_rise, t_b, boost_said, hist = 0.0, 0.0, 0.0, t0, False, []   # 2026-12-03 no-stall boost
+ 
+         while True:
+             moved = self.c.travelled_mm()
+@@ -872,10 +887,27 @@
+                 ok, why = False, "wheel ticks stale"
+                 break
+             now = time.time()
++            dt_b, t_b = now - t_b, now
++            hist.append((now, moved))
++            while len(hist) > 2 and now - hist[1][0] >= DRIVE_SPEED_WIN_S:
++                hist.pop(0)
++            v = (moved - hist[0][1]) / (now - hist[0][0]) if now - hist[0][0] >= 0.8 * DRIVE_SPEED_WIN_S else None
+             if moved - last_mm > 8.0:
+                 last_mm, last_t = moved, now
+-            elif now - last_t > DRIVE_STALL_S:
+-                ok, why = False, "stalled at %.0fmm" % moved
++            if (v is not None and v < DRIVE_SLOW_MMPS and now - t0 > DRIVE_BOOST_AFTER_S
++                    and boost < DRIVE_BOOST_MAX and cut - moved > DRIVE_NO_BOOST_LAST_MM):
++                if not boost_said:
++                    boost_said = True
++                    self.log("    crawling (%.0f mm/s, %.0f mm in) at duty %d - adding duty smoothly, up to %d "
++                             "(it never gives up for a stall)" % (v, moved, DRIVE_DUTY + boost,
++                                                                  DRIVE_DUTY + DRIVE_BOOST_MAX))
++                boost = min(DRIVE_BOOST_MAX, boost + DRIVE_BOOST_RATE * dt_b)
++                boost_peak, t_rise = max(boost_peak, boost), now
++            elif v is not None and v > DRIVE_FAST_MMPS and boost > 0.0:
++                boost = max(0.0, boost - DRIVE_BOOST_EASE * dt_b)
++            if now - max(last_t, t_rise) > DRIVE_STALL_S:
++                ok, why = False, "stalled at %.0fmm" % moved + (
++                    " (not moving even at duty %d)" % (DRIVE_DUTY + boost) if boost_peak > 0.0 else "")
+                 break
+             if now - t0 > distance_mm / 60.0 + 10.0:
+                 ok, why = False, "timeout at %.0fmm" % moved
+@@ -885,7 +917,7 @@
+             e = (self.c.gyro_integral_deg() or 0.0) if DRIVE_GYRO_HOLD else G.diff_deg(yaw0, self.pose.heading)
+             corr = max(-DRIVE_CORR_MAX,
+                        min(DRIVE_CORR_MAX, e * DRIVE_HEADING_KP))
+-            d = -DRIVE_DUTY if reverse else DRIVE_DUTY
++            d = -(DRIVE_DUTY + boost) if reverse else (DRIVE_DUTY + boost)
+             self.c.duty(int(d - corr), int(d + corr))
+             self.c.pump(1.0 / DRIVE_HZ)
+ 
+@@ -893,9 +925,12 @@
+         self.c.pump(0.35)
+         wheel_mm = self.c.travelled_mm()
+ 
++        if boost_peak > 0.0:
++            self.log("    extra duty: up to +%.0f (duty %d) to keep it moving, +%.0f at the end"
++                     % (boost_peak, DRIVE_DUTY + boost_peak, boost))
+         if ok:
+             over = wheel_mm - cut
+-            if 0.0 <= over <= DRIVE_LEAD_MAX_MM:
++            if 0.0 <= over <= DRIVE_LEAD_MAX_MM and boost <= 0.0:   # 12-03: a boosted stop coasts further - not learned
+                 new = 0.5 * lead + 0.5 * over
+                 if reverse:
+                     self.rev_lead = new

@@ -114,3 +114,17 @@ Scripts in `r2-system/tests-20261203/`. `wifi_cut.sh` leaves FPMS_Net for 20 s a
   - Cortex: exit 255 about 10 s into the cut (shared ssh keep-alive 15 s). It lost the rest of the narration and the spray count (said 2, really 3).
 - **Not tested:** a cut during a refill or a cold (non-warm) M1/M2.
 - **Battery (item 7, measurement only):** `batt_log.py` runs on Rover 2 for 24 h (`fpms-batt-log`), writing `~/fpms-batt-log-20261203.csv`.
+
+## 2026-12-03 20:30-21:05: Rover 2 NO-STALL + PARK FIX (operator: "it should never refuse to move because of STALLING", "fix the park turn shifting it off home") - tag `R2-SAVE-20261203` = 33e3738
+Files in `r2-system/patches-20261203/` (whole files + diffs + the offline tests). On Rover 2 the live package is `~/m2-flawless/fpms_rover2/`.
+- **NO-STALL** (`motion.py` e24e6784, commit 6e3ec46). Cause: the 20:24 refill crawled 29 mm in 6 s at duty 26 (11.4 V) and gave up as "stalled".
+  - Now a straight leg slower than 35 mm/s after 0.6 s gets +10 duty/s, up to +20, easing off above 70 mm/s.
+  - A stall is only called when it doesn't move even at duty 46. The last 60 mm (the bowl stand) never boosts.
+- **PARK FIX** (`m1_simple.py` 5676db1b, commits 1906b07 + 33e3738). Cause: the turn in place pivots ahead of the scanner, so a 90 deg park turn moves Rover 2's position 17-113 mm (the 20:41 refill ended 93-99 mm off HOME).
+  - After the park turn it measures its live position. More than 40 mm off: a side error by turn, straight, turn back (the two turns' shifts cancel), an error along the heading by a straight move. Up to 2 rounds; never refuses.
+  - Used by the drive onto HOME (refill 7c, `--to-home`) and by M1/M2 SIMPLE's park at its start.
+  - Offline model (401 arrivals): median 74 / max 180 mm off HOME before, median 24 / max 54 mm after.
+- **Driven:** refill 20:40 (6e3ec46): rc 0. M1 20:58 (6e3ec46 + 1906b07): sprayed, back at its start 29 mm, rc 0.
+- **NOT exercised on the rover:** the duty boost (no crawl happened) and the park fix (it acts only above 40 mm off). 33e3738 never ran. The operator chose to save without another drive.
+- **Undo** on Rover 2: `git checkout COMPETITION-20261202 -- m2-flawless/fpms_rover2/scripts/m1_simple.py m2-flawless/fpms_rover2/fpms_rover2/motion.py`, then `sudo systemctl restart fpms-m1-warm fpms-m2-warm`.
+- **Battery:** `r2-system/tests-20261203/fpms-batt-log-20261203.csv` (UTC). 11.80 V at 19:03 EST, 11.30 V at 21:01 EST, after about 10 runs.
