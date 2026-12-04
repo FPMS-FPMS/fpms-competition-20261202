@@ -1,0 +1,14 @@
+{
+ "measured": "2026-10-17 23:05",
+ "from_pose": [
+  193.7,
+  244.7,
+  91.3
+ ],
+ "wall_dir_arena": 89.193,
+ "box_arena": [
+  166.2,
+  976.5
+ ],
+ "note": "wall direction fixes heading; box fixes position"
+}

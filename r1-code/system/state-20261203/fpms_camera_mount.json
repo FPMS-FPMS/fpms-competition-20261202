@@ -1,0 +1,10 @@
+{
+ "height_mm": 238.1,
+ "pitch_down_deg": 3.58,
+ "roll_deg": -0.6,
+ "measured": "2026-11-12 camera_calib.py (HW depth-to-colour alignment, official orbbec_camera): FLOOR trusted (90%% of 73092 points within 10 mm); lens_fwd consistent 19-24 mm over 3 slices; yaw/left LOOSE (0.6-3.4 deg, 11-55 mm) - scene lacks walls on several sides. The 11-04 values (yaw 9.6, fwd 3) missed by 98 mm after the camera changed.",
+ "lens_fwd_mm": 21.0,
+ "lens_left_mm": 25.9,
+ "yaw_left_deg": 2.27,
+ "extrinsics_measured": "slices 130-280/100-220/180-320: yaw 2.27/0.56/3.38, fwd 21.0/23.8/19.3, left 25.9/55.5/11.2, miss 15.9/27.1/15.4 mm"
+}

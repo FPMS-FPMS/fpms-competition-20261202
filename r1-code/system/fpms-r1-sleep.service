@@ -1,0 +1,13 @@
+[Unit]
+Description=Rover 1 doze after idle on HOME (fpms-r1-sleep, operator 2026-12-03)
+After=fpms-ros-rover1.service fpms-m3-warm.service fpms-m3-warm-home.service
+
+[Service]
+ExecStart=/usr/local/bin/fpms-r1-sleep daemon
+# never leave the rover dozing when the service stops or crashes
+ExecStopPost=/usr/local/bin/fpms-r1-sleep wake service-stop
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

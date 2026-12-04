@@ -970,6 +970,11 @@ def _zone_first():
 _WATER_KICK = threading.Event()        # 2026-11-17: set when a mission frees the dispatcher -> the refill check runs NOW
 REFILL_GRACE_S = 1.0                   # 2026-11-27 operator "refill took too long to start" -> 1.0 (was 3.0); still a brief TANK FULL window
 HOME_FRESH_S = 60.0                    # a mission that ended OK on HOME this recently skips the separate readiness check
+# 2026-12-03 operator "when rover 1 is near home after M1, it doesn't wait, it immediately goes to water refill" -> "Skip
+# the stop at HOME": when the refill comes next, the HOME leg gets --then-refill (no square-up / close-on-HOME) and the
+# refill gets --near-home (any heading on HOME; its first turn is ABSOLUTE to the bowl; it ends on HOME facing 90).
+SKIP_HOME_STOP = True                  # False = the old way (HOME squares up, then the refill)
+NEAR_HOME_FRESH_S = 60.0               # --near-home only for a refill started this soon after such a HOME leg
 
 
 def _record_trial_later(trial):
@@ -1078,6 +1083,13 @@ def _water_auto():
                 why = "TANK FULL" if not _wc_due() else ("AUTO off" if not _AUTO["on"] else "a voice STOP")
                 _dlog("AUTO-REFILL: cancelled in the %.0f s grace (%s)" % (REFILL_GRACE_S, why))
                 _WC["status"] = "auto-refill cancelled (%s)" % why
+                if why == "TANK FULL" and time.time() - _WC.get("near_home_t", 0.0) < NEAR_HOME_FRESH_S:
+                    # 2026-12-03: the HOME leg skipped its square-up for this refill - square up on HOME now (a voice
+                    # STOP / AUTO off moves nothing)
+                    _WC["near_home_t"] = 0.0
+                    _dlog("AUTO-REFILL: the M1 return skipped the HOME square-up for this refill - squaring up on HOME now")
+                    rh = act_drive({"target": "HOME", "_gen": _CANCEL["gen"]})
+                    _dlog("  HOME: %s - %s" % ("done" if rh.get("ok") else "NOT done", rh.get("final") or rh.get("why")))
                 with _dlock:
                     _DISPATCH["state"] = "idle"
                     _DISPATCH["busy"] = False
@@ -1140,7 +1152,12 @@ def _refill_run(manual=False, announced=False):
             pass
         # Rover 2's rule (operator 2026-11-15 "Rover 2's: 4 s / 2 s"): a refill started by hand / voice pumps 4 s,
         # the auto-refill 2 s - the rover reads FPMS_REFILL_MANUAL as Rover 2's water_refill.py does
-        cmd = "export FPMS_REFILL_MANUAL=%d; " % (1 if manual else 0) + REFILL_CMD   # AUDIT L3: never a silent no-op
+        near = (not manual) and time.time() - _WC.get("near_home_t", 0.0) < NEAR_HOME_FRESH_S
+        _WC["near_home_t"] = 0.0                      # 2026-12-03: one refill per no-square-up HOME leg
+        cmd = "export FPMS_REFILL_MANUAL=%d; " % (1 if manual else 0) + (
+            REFILL_CMD.replace("water_refill_r1.py --go", "water_refill_r1.py --go --near-home") if near else REFILL_CMD)
+        if near:
+            _dlog("REFILL: straight from the M1 return (--near-home): no stop at HOME, the first turn goes to the bowl")
         w_before = _r1_water()                          # the tank before (honest verdict)
         r = _run_leg(REMOTE_ONE_DRIVE + cmd, 300)   # 2026-12-02: the kept connection (fresh ssh if none)
         _save_leg("REFILL", cmd, r)
@@ -1276,7 +1293,7 @@ def _drive(params):
     if target == "HOME":
         # STAGE 3 (2026-10-22): HOME is driven by the same one file as M3 -
         # ~/m3-pursuit HOME backs off the marker, plans, drives, squares up.
-        cmd = PURSUIT_CMD + "HOME --go"
+        cmd = PURSUIT_CMD + "HOME --go" + (" --then-refill" if (params or {}).get("then_refill") else "")
     elif target == "M3":
         cmd = PURSUIT_CMD + "M3 --go" + (" --from-home" if (params or {}).get("from_home") else "") + (
             " --spray=%d" % SPRAY_MS if (params or {}).get("spray") else "")
@@ -1729,11 +1746,16 @@ def _mission(mission, source="SENSOR"):
                 _DISPATCH["state"] = "idle - stayed at " + here
                 return
         _DISPATCH["state"] = "returning HOME from " + here
-        _dlog("  %s: going HOME (the recorded route, backwards)" % here)
-        r2 = act_drive({"target": "HOME", "_gen": gen0})
+        with _dlock:
+            q_next = bool(_DISPATCH["queue"])
+        then_refill = bool(SKIP_HOME_STOP and here == "M1" and _AUTO["on"] and _wc_due() and not q_next)   # 2026-12-03 "after M1"
+        _dlog("  %s: going HOME (the recorded route, backwards)%s" % (
+            here, " - straight into the water refill near HOME, no square-up (operator 2026-12-03)" if then_refill else ""))
+        r2 = act_drive({"target": "HOME", "_gen": gen0, "then_refill": then_refill})
         trial["home"] = r2
         if r2.get("ok"):
             _WC["home_ok_t"] = time.time()               # 2026-11-17: a due refill starts at once (no readiness re-check)
+            _WC["near_home_t"] = time.time() if then_refill else 0.0
         _dlog("  HOME: %s - %s" % ("done" if r2.get("ok") else "NOT done",
                                     r2.get("final") or r2.get("why")))
         _DISPATCH["state"] = "idle" if r2.get("ok") else "idle - HOME did not finish: %s" % (r2.get("final") or r2.get("why"))

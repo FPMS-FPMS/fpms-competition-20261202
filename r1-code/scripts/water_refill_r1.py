@@ -19,6 +19,8 @@ Rover 1, the same steps, with:
 
     python3 water_refill_r1.py          pre-flight only - moves NOTHING
     python3 water_refill_r1.py --go     the refill
+    python3 water_refill_r1.py --go --near-home   the refill straight from the M1 return (2026-12-03: any heading, the
+                                        first turn is absolute; Cortex passes it after a skipped HOME square-up)
 The last line printed is JSON: {"ok": ..., "why"/"detail": ...}.
 
 RELIABLE REFILL (2026-11-05 evening, operator: "Make it so Water refill works every time"). Every refill log and the
@@ -92,6 +94,7 @@ BOWL_NEAR_IGNORE_MM = 260.0      # depth closer than this to the scanner is the 
 BACK_EXTRA_MM = 25.0             # Rover 2: the return is 25 mm longer, deliberately
 REFILL_MS = 2000                 # operator: "full stop after 2 seconds"
 PRIME_MS = 500                   # Rover 2 step 8
+NEAR = {"on": False}             # 2026-12-03 --near-home (operator "skip the stop at HOME"): set in main()
 START_GATE_MM, START_GATE_DEG = 150.0, 15.0  # 2026-11-12: 8 refused auto-refills (M1 return ended 10 off); the first turn is ABSOLUTE on the gyro, it absorbs it.  WAS 8.0   # 2026-11-05 20:01: M1 ended 65 mm off and the refill REFUSED - missions end 50-115 off; the camera aims, the return uses the pose
 HOME_DRIVE_MAX_MM = 600.0         # further than this after a refill is not a refill's slide - do not drive on a guess
 BOWL_ABOVE_MM = 25.0             # standing above the carpet
@@ -173,6 +176,15 @@ HEAD_LIDAR_MAX_DEG = 30.0        # an "accepted" LiDAR fix this far from the gyr
 CAMERA_WAIT_S = 12.0             # the depth camera drops off USB in the pivots (19:28: 4 x in 10 s) - wait for it ...
 CAMERA_RESTART_WAIT_S = 25.0     # ... else restart its service (the pre-flight does the same) and wait this long
 VOLT = {"v": None, "t": 0.0}
+# 2026-12-03 OPERATOR: "Rover 1 keeps stopping its water refill. Even if one sensor modality isn't working for water
+# refill, it should still go." (the depth camera stopped streaming and every refill stopped at the pre-flight). A sensor
+# that is NOT WORKING (no depth frames, no LiDAR scan, no pose lock, no raw gyro, no /voltage reading) is now a WARN and
+# the refill GOES without it: camera -> blind to the bowl's coordinate on the encoders (the 2026-11-20 rule); LiDAR /
+# pose -> no wall check, no pose corrections, the turns on the IMU; raw gyro -> the board IMU. What a WORKING sensor
+# MEASURES still stops it (off HOME on a locked pose, a wall in the turn, a low battery), and so do the actuators (arm
+# servo, pump bridge) and having NO heading sensor at all (raw gyro AND board IMU both silent).
+DOWN = {"camera": False, "lidar": False, "pose": False, "gyro": False}
+DOWN_TXT = []                    # the sensors the refill went without, added to its result line
 
 
 def _proven_sweep():
@@ -184,6 +196,8 @@ def log(s=""):
 
 
 def finish(ok, text):
+    if DOWN_TXT:
+        text = "%s [WITHOUT (not working): %s]" % (text, ", ".join(DOWN_TXT))
     print(json.dumps({"ok": ok, ("detail" if ok else "why"): text}), flush=True)
     return 0 if ok else 1
 
@@ -512,10 +526,15 @@ def pump(n, pub, state, cmd, ms, label):
 CAL_F = os.path.expanduser("~/.fpms_refill_cal.json")   # 2026-11-12 operator calibration: turn + bowl distance
 
 
-def at_home(n, face=None):
+def at_home(n, face=None, any_heading=False):
     p = n.ap
     dist = math.hypot(p[0] - m.HOME_XY[0], p[1] - m.HOME_XY[1])
     dh = m.wrap(p[2] - (HOME_FACE if face is None else face))
+    if any_heading:
+        # 2026-12-03 --near-home: Cortex sends the M1 return straight into the refill (no square-up at HOME) - the
+        # POSITION gate stays, the heading is not gated (the first turn ends at an ABSOLUTE heading)
+        return dist <= START_GATE_MM, "(%.0f, %.0f) hdg %.1f - %.0f mm from HOME (any heading: --near-home, the first " \
+            "turn is absolute)" % (p[0], p[1], p[2], dist)
     return dist <= START_GATE_MM and abs(dh) <= START_GATE_DEG, "(%.0f, %.0f) hdg %.1f - %.0f mm / %+.1f deg from HOME" % (
         p[0], p[1], p[2], dist, dh)
 
@@ -816,8 +835,50 @@ R2_MOVE_COAST_MM = 35.0          # MEASURED 2026-11-15, 7 refill moves (6b/7b): 
                                  # operator: "it went backwards too much by 100mm on docking home")
 
 
+PROBE = {}                                           # 2026-12-03 diagnostic: turn windows
+
+
+def _probe_start(n):
+    """2026-12-03 operator-approved DIAGNOSTIC (WORKING R1 + R2): which heading source falls short on the refill's turns?
+    The raw gyro, the board's fused yaw (/odom) and the LiDAR pose are read over the SAME window. Logs only - nothing
+    decides on it; a dead (or untrusted) source prints "dead"."""
+    try:
+        return {"t": time.time(), "f": _fused(n),
+                "l": n.ap[2] if (n.ap is not None and not DOWN["lidar"] and not DOWN["pose"]) else None}
+    except Exception:
+        return None
+
+
+def _probe_log(n, pr, label):
+    try:
+        if pr is None:
+            return
+        t1 = time.time()
+        g = None
+        if GYRO["s"] and t1 - GYRO["s"][-1][0] <= 0.5 and GYRO["s"][0][0] <= pr["t"] + 0.5:
+            g = gyro_since(pr["t"], t1) - (HEAD.get("bias") or 0.0) * (t1 - pr["t"])
+        f1 = _fused(n)
+        f = m.wrap(f1 - pr["f"]) if (f1 is not None and pr["f"] is not None) else None
+        l1 = n.ap[2] if (n.ap is not None and not DOWN["lidar"] and not DOWN["pose"]) else None
+        lt = m.wrap(l1 - pr["l"]) if (l1 is not None and pr["l"] is not None) else None
+
+        def fmt(v):
+            return "dead" if v is None else "%+.1f" % v
+        log("   TURN CHECK (%s, %.1f s): raw gyro said %s, board IMU (fused) said %s, LiDAR %s%s"
+            % (label, t1 - pr["t"], fmt(g), fmt(f), fmt(lt), "" if lt is None else " (%.1f -> %.1f)" % (pr["l"], l1)))
+    except Exception as e:                           # a diagnostic must never stop a refill
+        log("   TURN CHECK (%s): not logged (%s)" % (label, e))
+
+
 def _r2_live(n, label):
     """Rover 2's pose_at_home: a fresh accepted LiDAR fix -> (x, y, heading), or None."""
+    if DOWN["lidar"]:
+        return None                                  # 2026-12-03: no LiDAR scan - no fix will come (skips the 10 s wait)
+    # 2026-12-03 ~19:55 operator "apply the refill speed fix": no /pose feed, or a pose lock that is STILL bad, cannot give
+    # a fix either - 4 x 10 s waits made such a refill ~72 s instead of ~33 s (offline harness). A lock that has
+    # RECOVERED since the pre-flight is still waited for and used.
+    if DOWN["pose"] and n.lock_bad(getattr(m, "FOREST_START_MIN", m.SCORE_MIN), True) is not None:
+        return None
     wait_fix(n, label)
     if not pose_trusted(n):
         return None
@@ -929,7 +990,12 @@ def r2_refill(n, arm, pcmd, pstate):
     log("PUMP RESET: skipped - Rover 2's 60 s DEEPSLEEP is its water board's firmware; Rover 1's R1ESP has none")
     h0 = HOME_FACE                                   # finish facing HOME's forward (absolute, like Rover 2's chain mode)
     m.ST_SPIN_SPEED = REFILL_SPIN_SPEED              # 2026-11-23 THE PERFECT REFILL: every refill turn at spin 50
-    h_water = m.wrap(head_now(n) + REFILL_TURN_TRUE_DEG)   # where the perfect turn leaves it (was HOME_FACE + R2_TURN_DEG)
+    if NEAR["on"]:
+        # 2026-12-03 --near-home (operator "skip the stop at HOME"): it arrives near HOME at ANY heading - the turn to
+        # the water ends where the perfect refill's turn from HOME_FACE ends (ABSOLUTE)
+        h_water = m.wrap(HOME_FACE + REFILL_TURN_TRUE_DEG)
+    else:
+        h_water = m.wrap(head_now(n) + REFILL_TURN_TRUE_DEG)   # where the perfect turn leaves it (was HOME_FACE + R2_TURN_DEG)
     log("   THE PERFECT REFILL: turns at board spin %d, the turn to the water %+.1f on the board IMU (true %+.1f)"
         % (REFILL_SPIN_SPEED, REFILL_TURN_IMU_DEG, REFILL_TURN_TRUE_DEG))
     IMU_HOME.update(f=n.fused_yaw() if hasattr(n, "fused_yaw") else None, h=head_now(n), x=n.ap[0])   # 2026-11-17: the board IMU + HOME's x
@@ -941,7 +1007,14 @@ def r2_refill(n, arm, pcmd, pstate):
 
     # 0b. STEP FIRST (2026-11-20): the turn below must not sweep the body into a wall behind HOME
     STEP_DONE["mm"] = 0.0
-    sd, sinfo = step_for_turn(n, h_water)
+    sd, sinfo = step_for_turn(n, h_water) if not DOWN["lidar"] else (None, "no LiDAR scan (pre-flight)")
+    if sd is None and (DOWN["lidar"] or sinfo.startswith("no LiDAR scan")):
+        # 2026-12-03 operator: a sensor that is not working never stops the refill - turn in place, unchecked
+        log("   NO LiDAR SCAN (%s) - turning in place WITHOUT the wall check (a dead sensor never stops the refill)" % sinfo)
+        if not DOWN["lidar"]:
+            DOWN["lidar"] = True
+            DOWN_TXT.append("LiDAR")
+        sd, sinfo = 0.0, "no LiDAR - not checked"
     if sd is None:
         log("   NOT TURNING: %s" % sinfo)
         return finish(False, "refill not started: %s" % sinfo)
@@ -979,10 +1052,21 @@ def r2_refill(n, arm, pcmd, pstate):
     else:
         log("   turn check: %s - no step needed" % sinfo)
 
-    log("\n1. turn %.1f RIGHT on the board IMU at spin %d (the perfect refill: true %.1f), tolerance %.1f"
-        % (abs(REFILL_TURN_IMU_DEG), REFILL_SPIN_SPEED, abs(REFILL_TURN_TRUE_DEG), R2_TURN_TOL_DEG))
-    got1, why1 = imu_turn(n, REFILL_TURN_IMU_DEG, "turn to the water")
-    e1 = m.wrap(REFILL_TURN_IMU_DEG - got1)
+    PROBE["turn1"] = _probe_start(n)                 # 2026-12-03 diagnostic (logs only)
+    turn1 = REFILL_TURN_IMU_DEG
+    if NEAR["on"]:
+        # 2026-12-03 --near-home: the ACTUAL turn from where it arrived, scaled true -> board IMU like the perfect turn
+        hn1 = head_now(n)
+        true1 = m.wrap(h_water - hn1)
+        turn1 = true1 * (REFILL_TURN_IMU_DEG / REFILL_TURN_TRUE_DEG)
+        log("\n1. turn %.1f %s on the board IMU at spin %d (--near-home: from %+.1f to the water's absolute %+.1f = true "
+            "%+.1f), tolerance %.1f" % (abs(turn1), "RIGHT" if turn1 < 0 else "LEFT", REFILL_SPIN_SPEED, hn1, h_water,
+                                        true1, R2_TURN_TOL_DEG))
+    else:
+        log("\n1. turn %.1f RIGHT on the board IMU at spin %d (the perfect refill: true %.1f), tolerance %.1f"
+            % (abs(REFILL_TURN_IMU_DEG), REFILL_SPIN_SPEED, abs(REFILL_TURN_TRUE_DEG), R2_TURN_TOL_DEG))
+    got1, why1 = imu_turn(n, turn1, "turn to the water")
+    e1 = m.wrap(turn1 - got1)
     if abs(e1) > R2_TURN_TOL_DEG:
         got1b, _w = imu_turn(n, e1, "turn to the water (finish)")
         e1 = m.wrap(e1 - got1b)
@@ -998,15 +1082,27 @@ def r2_refill(n, arm, pcmd, pstate):
     arm(SERVO_MEASURE, "measuring height")
     time.sleep(SERVO_FULL_SETTLE_S)
     BOWL_LAST.clear()
-    fwd, mwhy = measure_bowl(n)
-    for _r in range(3):
-        if fwd is not None or not ("no camera frames" in mwhy or "not running" in mwhy):
-            break
-        log("   %s - waiting for the camera, then measuring again (%d)" % (mwhy, _r + 1))
-        wait_camera(n)
-        time.sleep(1.0)
-        BOWL_LAST.clear()
+    if DOWN["camera"]:
+        # 2026-12-03: the pre-flight found the depth camera not streaming - one quick look, else straight to BLIND
+        # (no 3 x 12 s waits for a camera that is already known dead)
+        hz_now = camera_depth_hz(n, 2.0)
+        if hz_now >= 1.0:
+            log("   the depth camera is streaming again (%.1f Hz) - measuring the bowl" % hz_now)
+            DOWN["camera"] = False
+            if "depth camera" in DOWN_TXT:
+                DOWN_TXT.remove("depth camera")
+    if DOWN["camera"]:
+        fwd, mwhy = None, "the depth camera is NOT streaming (pre-flight and now) - not measuring"
+    else:
         fwd, mwhy = measure_bowl(n)
+        for _r in range(3):
+            if fwd is not None or not ("no camera frames" in mwhy or "not running" in mwhy):
+                break
+            log("   %s - waiting for the camera, then measuring again (%d)" % (mwhy, _r + 1))
+            wait_camera(n)
+            time.sleep(1.0)
+            BOWL_LAST.clear()
+            fwd, mwhy = measure_bowl(n)
     log("   " + mwhy)
     face = BOWL_LAST.get("face")                     # a bowl-sized object even if its distance was out of range
     blind = face is None
@@ -1111,6 +1207,7 @@ def r2_refill(n, arm, pcmd, pstate):
     # HOME. Back out far enough that the TURN BACK leaves the scanner on HOME's x - one long move (short corrections
     # stall or overshoot); never more than BACK_EXTRA_MAX_MM beyond the approach, and never less than the approach.
     lp6 = _r2_live(n, "6 (before the back-out)") if moved > 5 else None
+    _probe_log(n, PROBE.get("turn1"), "turn 1 to the water + the straight approach")
     if lp6 is not None and abs(m.wrap(lp6[2] - h_water)) <= 15.0:
         c6 = max(0.5, math.cos(math.radians(lp6[2])))
         shift6 = TURNBACK_SHIFT_SCALE * m.PIVOT_BACK * (math.cos(math.radians(h0)) - math.cos(math.radians(lp6[2])))
@@ -1147,6 +1244,7 @@ def r2_refill(n, arm, pcmd, pstate):
             break
         _r2_move(n, dx, dx > 0, "6b onto HOME's line")
 
+    PROBE["face"] = _probe_start(n)                  # 2026-12-03 diagnostic (logs only)
     log("\n7. turn %.0f LEFT to face forward (absolute %+.1f)" % (abs(R2_TURN_DEG), h0))
     for attempt in range(1, 4):
         off = m.wrap(h0 - head_now(n))
@@ -1179,6 +1277,7 @@ def r2_refill(n, arm, pcmd, pstate):
     off = m.wrap(h0 - head_now(n))                   # 2026-11-20: the gyro's heading NOW (the undo twisted it 20 deg once)
     live_ok = True
     lp = _r2_live(n, "face forward")
+    _probe_log(n, PROBE.get("face"), "face-forward turn")
     if lp is not None:
         d_live = m.wrap(h0 - lp[2])
         if abs(d_live) > R2_LIVE_FIX_MAX_DEG and abs(m.wrap(d_live - off)) > R2_LIVE_FIX_MAX_DEG:
@@ -1683,6 +1782,7 @@ def main():
     go = "--go" in sys.argv
     calibrate = "--calibrate" in sys.argv
     from_facing = "--from-facing" in sys.argv or calibrate
+    NEAR["on"] = "--near-home" in sys.argv and not from_facing   # 2026-12-03 operator "skip the stop at HOME"
     rclpy.init()
     n = m.Pursuit()
     _N[0] = n                                        # 2026-11-17: the board IMU for head_now / head_anchor
@@ -1705,8 +1805,18 @@ def main():
         log("=" * 70)
         log("  ROVER 1 WATER REFILL - Rover 2's sequence, mirrored%s" % ("" if go else "   (PRE-FLIGHT ONLY)"))
         log("=" * 70)
+        warns = []                                    # 2026-12-03: (key, short name, text) - sensors NOT working: go without
         if not n.wait():
-            return finish(False, "no pose or scan feed")
+            # 2026-12-03 operator: a sensor that is not working never stops the refill (was: "no pose or scan feed")
+            if n.ap is None:
+                n.ap = (m.HOME_XY[0], m.HOME_XY[1], HOME_FACE)
+                warns.append(("pose", "pose", "no /pose feed in 10 s - taken as ON HOME, facing forward (Cortex refills "
+                                              "only from HOME)" + (" - --near-home: the ARRIVAL HEADING IS NOT KNOWN, the "
+                                              "turn to the water is taken from 90" if NEAR["on"] else "")))
+            if getattr(n, "sc", None) is None:
+                warns.append(("lidar", "LiDAR", "no LiDAR scan in 10 s - no wall check, no pose corrections"))
+            for _k, _s, _t in warns:
+                DOWN[_k] = True
         t = time.time()
         while (servo.get_subscription_count() == 0 or pcmd.get_subscription_count() == 0) and time.time() - t < 4:
             time.sleep(0.1)
@@ -1716,19 +1826,29 @@ def main():
             arm(ARM_REST, "rest, for the turn - sent now, it settles during the pre-flight")
             ARM_EARLY[0] = time.time()
         checks = []
+        # 2026-12-03: the pose lock FIRST - it decides whether the on-HOME check below can be believed
+        bad = n.lock_bad(getattr(m, "FOREST_START_MIN", m.SCORE_MIN), True)   # FOREST 2026-11-06: 0.33 (was 0.45)
+        t = time.time()
+        while bad and not DOWN["pose"] and time.time() - t < max(6.0, getattr(m, "START_WAIT_S", 6.0)):
+            # the score topic has multi-second gaps; drive_path waits the same way before refusing
+            time.sleep(0.2)
+            bad = n.lock_bad(getattr(m, "FOREST_START_MIN", m.SCORE_MIN), True)   # FOREST 2026-11-06: 0.33 (was 0.45)
+        lock_ok = bad is None and not DOWN["pose"]
         if calibrate:
             # facing the bowl by hand: the turn IS what we measure - only the position must be HOME
             ok_home, home_txt = at_home(n, face=n.ap[2])
         else:
-            ok_home, home_txt = at_home(n, face=(HOME_FACE + WATER_TURN) if from_facing else None)
-        checks.append((ok_home, "on HOME %s%s" % (home_txt, " (facing the bowl)" if from_facing else "")))
-        bad = n.lock_bad(getattr(m, "FOREST_START_MIN", m.SCORE_MIN), True)   # FOREST 2026-11-06: 0.33 (was 0.45)
-        t = time.time()
-        while bad and time.time() - t < max(6.0, getattr(m, "START_WAIT_S", 6.0)):
-            # the score topic has multi-second gaps; drive_path waits the same way before refusing
-            time.sleep(0.2)
-            bad = n.lock_bad(getattr(m, "FOREST_START_MIN", m.SCORE_MIN), True)   # FOREST 2026-11-06: 0.33 (was 0.45)
-        checks.append((bad is None, "pose lock %s" % ("ok, score %.2f" % n.score if bad is None else bad)))
+            ok_home, home_txt = at_home(n, face=(HOME_FACE + WATER_TURN) if from_facing else None, any_heading=NEAR["on"])
+        home_line = "on HOME %s%s" % (home_txt, " (facing the bowl)" if from_facing else "")
+        if lock_ok or ok_home:
+            checks.append((ok_home, home_line))       # a WORKING pose lock that says "not on HOME" still stops it
+        elif not DOWN["pose"]:
+            warns.append(("pose", "pose lock", "%s - NOT believed, the pose lock is not working (%s): going on as ON HOME"
+                          % (home_line, bad)))
+        if lock_ok:
+            checks.append((True, "pose lock ok, score %.2f" % n.score))
+        elif not DOWN["pose"]:
+            warns.append(("pose", "pose lock", "pose lock %s - no pose corrections, the turns run on the IMU" % bad))
         checks.append((servo.get_subscription_count() > 0, "arm servo topic %s has the driver listening" % SERVO_TOPIC))
         checks.append((pcmd.get_subscription_count() > 0, "pump bridge listening on /fpms/pump/cmd"))
         _cam = {}
@@ -1738,19 +1858,24 @@ def main():
         _ct.join(4.0)
         hz = _cam.get("hz", 0.0)
         if hz < 1.0:
-            # NEVER restart fpms-camera-rover1 here (kernel crash 2026-11-16): wait for frames; none = this check fails
-            t = time.time()
-            while hz < 1.0 and time.time() - t < 8:
-                time.sleep(2)
-                hz = camera_depth_hz(n, 2.0)
-        checks.append((hz >= 1.0, "depth camera streaming (%.1f Hz)" % hz))
+            # NEVER restart fpms-camera-rover1 here (kernel crash 2026-11-16). 2026-12-03: one more 2 s look (the stats
+            # topic can miss a short window), then NOT streaming = a WARN: the refill runs BLIND to the bowl's coordinate
+            hz = camera_depth_hz(n, 2.0)
+        if hz >= 1.0:
+            checks.append((True, "depth camera streaming (%.1f Hz)" % hz))
+        else:
+            warns.append(("camera", "depth camera", "depth camera NOT streaming (%.1f Hz) - BLIND to the bowl's coordinate "
+                                                    "on the encoders" % hz))
         o = m._obs_np(obs or [])
         h0 = n.ap[2]
         hw = HOME_FACE + WATER_TURN
+        if NEAR["on"]:
+            hw = m.wrap(HOME_FACE + REFILL_TURN_TRUE_DEG)   # 2026-12-03 --near-home: the turn r2_refill will really make
+        lidar_dead = DOWN["lidar"] or getattr(n, "sc", None) is None
         air = m.pivot_air((n.ap[0], n.ap[1]), h0, o, hw)
         need = min(m.turn_air_needed(h0, hw), REFILL_PIVOT_AIR)  # 2026-11-26: the refill tolerates REFILL_PIVOT_AIR
         step_txt, step_ok = "", False
-        if air < need:
+        if air < need and not lidar_dead:
             # 2026-11-20 STEP FIRST: r2_refill steps straight ahead before the turn - pass when a step clears it
             for d in REFILL_STEP_MM[1:]:
                 st = (n.ap[0] + d * math.cos(math.radians(h0)), n.ap[1] + d * math.sin(math.radians(h0)))
@@ -1763,30 +1888,52 @@ def main():
                     step_ok = True
                     step_txt = " from here; after a %.0f mm step first it keeps %.0f mm - the refill steps first" % (d, a2)
                     break
-        checks.append((air >= need or step_ok, "the %+.0f deg turn to the water sweeps %.0f mm clear (needs %.0f)%s"
-                       % (WATER_TURN, air, need, step_txt)))
         # 2026-12-02 (operator: "It announced it was going but didn't go"): the survey above drops thin returns - the left
         # booth WALL - so it said "528 mm clear" while the refill's own raw-scan check (step_for_turn) then refused. The
         # pre-flight now runs THAT check too: READY means the refill really turns.
-        _sd, _swhy = step_for_turn(n, hw)
-        checks.append((_sd is not None, "the refill's own wall check (every LiDAR return): %s" % _swhy))
+        _sd, _swhy = step_for_turn(n, hw) if not lidar_dead else (None, "no LiDAR scan")
+        if lidar_dead or (_sd is None and _swhy.startswith("no LiDAR scan")):
+            # 2026-12-03: the LiDAR is not working - nothing to check the turn against; it turns in place, unchecked
+            warns.append(("lidar", "LiDAR", "%s - the turn to the water is NOT checked for walls (turns in place)" % _swhy))
+        else:
+            checks.append((air >= need or step_ok, "the %+.0f deg turn to the water sweeps %.0f mm clear (needs %.0f)%s"
+                           % (m.wrap(hw - h0) if NEAR["on"] else WATER_TURN, air, need, step_txt)))
+            checks.append((_sd is not None, "the refill's own wall check (every LiDAR return): %s" % _swhy))
         g_ok, g_txt = gyro_live(1.0, lookback=True)   # the samples from the survey (1 s)
         t_g = time.time()                             # 2026-11-17 17:23: a fresh process hears the gyro only ~1.5-2 s in (DDS
         while not g_ok and time.time() - t_g < 5.0:   # discovery) - "0 samples in 1 s" failed a refill AFTER it was announced
             time.sleep(0.5)
             g_ok, g_txt = gyro_live(1.0, lookback=True)
-        checks.append((g_ok, "raw gyro live for the turns (%s)" % g_txt))
+        if g_ok:
+            checks.append((True, "raw gyro live for the turns (%s)" % g_txt))
+        elif _fused(n) is not None:
+            # 2026-12-03: every refill turn closes on the board IMU (/odom) first anyway - the raw gyro is its backup
+            warns.append(("gyro", "raw gyro", "raw gyro NOT live (%s) - the turns run on the board IMU (/odom)" % g_txt))
+        else:
+            checks.append((False, "NO heading sensor for the turns: the raw gyro is not live (%s) AND the board IMU "
+                                  "(/odom) is silent" % g_txt))
         t = time.time()
         while VOLT["v"] is None and time.time() - t < 3.0:
             time.sleep(0.1)
         vb = VOLT["v"]
-        checks.append((vb is not None and vb >= BATTERY_MIN_V,
-                       ("battery %.2f V (needs %.1f for the 90 deg turns - charge it)" % (vb, BATTERY_MIN_V))
-                       if vb is not None else "battery: no /voltage reading"))
+        if vb is not None:
+            checks.append((vb >= BATTERY_MIN_V, "battery %.2f V (needs %.1f for the 90 deg turns - charge it)"
+                           % (vb, BATTERY_MIN_V)))
+        else:
+            warns.append((None, "battery reading", "battery: no /voltage reading - going on without it"))
         if calibrate:
             checks = [c for c in checks if "sweeps" not in c[1]]          # no turn is driven when calibrating
         for c, txt in checks:
             log("  %s %s" % ("PASS" if c else "FAIL", txt))
+        for _k, _s, _t in warns:
+            log("  WARN %s" % _t)
+            if _k:
+                DOWN[_k] = True
+            if _s not in DOWN_TXT:
+                DOWN_TXT.append(_s)
+        if warns and all(c for c, _ in checks):
+            log("  -> %d sensor(s) NOT working (%s) - the refill GOES without them (operator 2026-12-03)"
+                % (len(DOWN_TXT), ", ".join(DOWN_TXT)))
         if not all(c for c, _ in checks):
             return finish(False, "pre-flight: " + "; ".join(txt for c, txt in checks if not c))
         if calibrate:
@@ -1830,7 +1977,7 @@ def main():
           except Exception as e:
             log("announce failed: %s" % e)
         HEAD["bias"] = gyro_bias()
-        head_anchor(n.ap[2], True)                    # on HOME, the pose is trusted (pre-flight)
+        head_anchor(n.ap[2], not DOWN["pose"])        # on HOME, the pose is trusted (pre-flight) - unless its lock is not working (12-03)
         if R2PORT:
             return r2_refill(n, arm, pcmd, pstate)
         if SIMPLE6:

@@ -1,0 +1,7 @@
+2026-12-03 ~20:35 WORKING R1 - skip-HOME-stop patches tested offline
+m3_pursuit.py 93464fc9 (orig 38ca3f88): finish_home in the refill harness (copy, sim_home.py), start (187,229) hdg 63:
+  --then-refill: 0 spin / 0 pwm / 0 twist, prints "HOME: final pose ...", returns in 0.2 s          PASS
+  no flag:       squares up as before (7 spins, 117 twists, 21.1 s sim, ends hdg 86.4)                PASS (unchanged)
+panel_map.py 3bfaa69f (orig dd51dd80):
+  test_skiphome.py (new): 24/24 PASS on the patch; the original fails 8 (the new behaviour)
+  all 17 cortex-r1 regression tests: same PASS/FAIL counts orig vs patched; outputs identical except timestamps/timings

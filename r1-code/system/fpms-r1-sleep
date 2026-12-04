@@ -1,0 +1,138 @@
+#!/bin/bash
+# fpms-r1-sleep - ROVER 1 DOZE (operator 2026-12-03 "Establish software sleep mode" -> "Measure first" -> "Build it,
+# then test").
+#
+# DOZE = the CPUs on schedutil, capped at 1.2 GHz. NOTHING is stopped or frozen. WAKE = the cap off + performance.
+# Why only that (measured on R1 at HOME 12-03):
+#   idle, performance 1.8/2.26 GHz                    SoC 67 C
+#   powersave 408 MHz                                  SoC 59 C but load 21 = ROS STARVED -> never
+#   cap 1.2 GHz + preview + warm missions frozen       SoC 57 C, BUT a frozen warm mission replays pre-doze scans in
+#                                                      its start survey, and a frozen depth_preview reports ~0 Hz
+#                                                      for ~2 s after a thaw (the mission then blanks the camera
+#                                                      maple) -> a safe wake would cost ~2-3 s of start time
+#   cap 1.2 GHz + preview frozen, warm running         SoC 56-57 C, warm heartbeats stayed fresh (< 0.5 s)
+#   -> the CAP gives the cooling; freezing adds ~nothing. With nothing frozen every node keeps running, the warm
+#      missions stay ready, and a mission can start the instant it is asked (~/m3-go lifts the cap in the background).
+#
+#   fpms-r1-sleep doze [why]   cap the CPUs now
+#   fpms-r1-sleep wake [why]   full speed now
+#   fpms-r1-sleep status
+#   fpms-r1-sleep daemon       the service: dozes after IDLE_S with no mission / refill running; while dozing it
+#                              wakes within ~1 s on a mission / refill process, a zone alert (R1ESP rewrites
+#                              ~/.fpms_alert.json), or ~/.fpms_sleep_off. ~/m3-go wakes it before every leg.
+#   touch ~/.fpms_sleep_off    = never auto-doze (and wakes it); rm it = auto again
+set -u
+RUN=/run/fpms-r1-sleep
+STATE=$RUN/state
+H=/home/ubuntu
+IDLE_S=${FPMS_SLEEP_IDLE_S:-300}
+CAP_KHZ=1200000
+ALERT_F=$H/.fpms_alert.json
+OFF_F=$H/.fpms_sleep_off
+BUSY_FILES="$H/.m3warm/busy $H/.m3warm-home/busy"
+# NOTE: the warm services' own command line (m3_pursuit_warm.py) must NEVER match this, or auto-doze never fires
+ACTIVE_RE='m3_warm_go[.]py|/m3-go( |$)|/m3-pursuit( |$)|m3_pursuit[.]py|water_refill_r1[.]py'
+
+log() { local l; l="$(date '+%F %T') $*"; echo "$l"; echo "$l" >> $RUN/events 2>/dev/null; }
+
+setup() {
+  mkdir -p $RUN && chmod 755 $RUN
+  [ -e $STATE ] || echo awake > $STATE
+  [ -e $RUN/last_active ] || date +%s > $RUN/last_active
+  chmod 644 $STATE $RUN/last_active 2>/dev/null
+}
+
+active() {        # a mission, a refill, or a busy warm mission right now?
+  local b
+  for b in $BUSY_FILES; do [ -e "$b" ] && return 0; done
+  pgrep -f "$ACTIVE_RE" >/dev/null
+}
+
+cpu_doze() {
+  local p
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    echo schedutil > $p/scaling_governor
+    echo $CAP_KHZ > $p/scaling_max_freq
+  done
+}
+
+cpu_wake() {
+  local p
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    cat $p/cpuinfo_max_freq > $p/scaling_max_freq      # the cap off FIRST, then performance = full speed
+    echo performance > $p/scaling_governor
+  done
+}
+
+doze() (  # $1 = why ("auto" re-checks idleness under the lock). A SUBSHELL: the lock is released on exit
+  why=${1:-manual}
+  exec 9>$RUN/lock; flock 9
+  [ "$(cat $STATE 2>/dev/null)" = doze ] && { echo "already dozing"; exit 0; }
+  if [ "$why" = auto ]; then                    # cheap checks first, quietly
+    [ -e "$OFF_F" ] && exit 1
+    [ $(( $(date +%s) - $(cat $RUN/last_active) )) -ge "$IDLE_S" ] || exit 1
+    active && exit 1
+  elif active; then
+    log "DOZE refused ($why): a mission / refill is running"; exit 1
+  fi
+  cpu_doze
+  if [ -e "$ALERT_F" ]; then touch -r "$ALERT_F" $RUN/alert_ref; else touch $RUN/alert_ref; fi
+  echo doze > $STATE
+  date +%s > $RUN/doze_t
+  log "DOZE ($why): CPUs schedutil, capped at $(( CAP_KHZ / 1000 )) MHz (nothing stopped)"
+)
+
+wake() (  # $1 = why. A SUBSHELL: the lock is released on exit
+  why=${1:-manual}
+  exec 9>$RUN/lock; flock 9
+  was=$(cat $STATE 2>/dev/null)
+  t0=$(date +%s.%N)
+  cpu_wake
+  echo awake > $STATE
+  date +%s > $RUN/last_active
+  [ "$was" = doze ] || exit 0
+  log "WAKE ($why) after $(( $(date +%s) - $(cat $RUN/doze_t 2>/dev/null || date +%s) )) s dozing: full speed in $(awk -v n="$(date +%s.%N)" -v t="$t0" 'BEGIN{printf "%.3f", n - t}') s"
+)
+
+status() {
+  local p
+  echo "state: $(cat $STATE 2>/dev/null || echo '? (daemon not started)')"
+  echo "idle for: $(( $(date +%s) - $(cat $RUN/last_active 2>/dev/null || date +%s) )) s (dozes after $IDLE_S s)$( [ -e "$OFF_F" ] && echo ' - AUTO-DOZE OFF (~/.fpms_sleep_off)')"
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$(basename $p): $(cat $p/scaling_governor) max $(( $(cat $p/scaling_max_freq) / 1000 )) MHz"; done
+  echo "SoC $(( $(cat /sys/class/thermal/thermal_zone0/temp) / 1000 )) C, load $(cut -d' ' -f1-3 /proc/loadavg)"
+  echo "last events:"; tail -n 5 $RUN/events 2>/dev/null | sed 's/^/  /'
+}
+
+daemon() {
+  setup
+  wake "service start"                       # never inherit a capped rover from a crashed daemon
+  log "daemon: dozes after ${IDLE_S}s with no mission / refill; wakes on a mission / refill, a zone alert, or ~/.fpms_sleep_off"
+  [ -p $RUN/fifo ] || mkfifo $RUN/fifo
+  exec 3<>$RUN/fifo                          # read -t on it = a sleep without a fork
+  local st=awake
+  while true; do
+    read -r st < $STATE 2>/dev/null || st=awake   # a missing / half-written file = awake (set -u safe)
+    if [ "$st" = doze ]; then
+      if [ -e "$ALERT_F" ] && [ "$ALERT_F" -nt $RUN/alert_ref ]; then
+        wake "zone alert (R1ESP)"
+      elif [ -e "$OFF_F" ]; then
+        wake "~/.fpms_sleep_off"
+      elif active; then
+        wake "a mission / refill started"
+      fi
+      read -r -t 1 -u 3 _ || true
+    else
+      active && date +%s > $RUN/last_active
+      doze auto || true                      # silent unless it dozes (then the DOZE line goes to the journal)
+      read -r -t 5 -u 3 _ || true
+    fi
+  done
+}
+
+case "${1:-status}" in
+  doze)   setup; doze "${2:-manual}" ;;
+  wake)   setup; wake "${2:-manual}" ;;
+  status) status ;;
+  daemon) daemon ;;
+  *) echo "usage: fpms-r1-sleep doze|wake|status|daemon"; exit 2 ;;
+esac

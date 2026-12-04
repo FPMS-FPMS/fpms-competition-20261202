@@ -5557,6 +5557,19 @@ def finish_home(n, obs):
     """At HOME: square up (retrying a stalled turn), close the along-heading
     error, square up again if that straight move turned it, then report the
     final absolute pose and its error to HOME."""
+    if '--then-refill' in sys.argv:
+        # 2026-12-03 operator "when rover 1 is near home after M1, it doesn't wait, it immediately goes to water refill"
+        # -> "Skip the stop at HOME": Cortex passes --then-refill only when the water refill comes next. The refill
+        # (--near-home) turns ABSOLUTELY to the bowl from whatever heading this leaves, and ends on HOME facing 90 - so
+        # the square-up / close-on-HOME here would only be undone by the refill's first turn. Cortex squares up with a
+        # plain HOME leg if that refill does not start.
+        p = n.ap
+        print('  HOME: near HOME - NOT squaring up (--then-refill, operator 2026-12-03): the water refill turns straight '
+              'to the bowl from here and ends on HOME facing %.0f' % HOME_FACE, flush=True)
+        print('  HOME: final pose (%.0f, %.0f) hdg %.1f = %+.0f mm x, %+.0f mm y, %+.1f deg from HOME (186, 245, 90)'
+              % (p[0], p[1], p[2], p[0] - HOME_XY[0], p[1] - HOME_XY[1], wrap(p[2] - HOME_FACE)))
+        report_home(n, p)
+        return
     o = _obs_np(obs)
     _square_up(n, o)
     time.sleep(0.5)
