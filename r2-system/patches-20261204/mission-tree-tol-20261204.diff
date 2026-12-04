@@ -1,0 +1,73 @@
+--- orig/mission.py	2026-12-03 20:32:03.286558488 -0500
++++ mission.py	2026-12-04 16:16:32.103430998 -0500
+@@ -63,6 +63,12 @@
+ FIND_WIN_DEG = 45.0          # 2026-11-21: look for the REAL tree this far either side of where the pose puts it
+ FIND_MAX_R_MM = 900.0        # ... and this far out (the dock can be ~500 mm from it)
+ TREE_POS_TOL_MM = float(os.environ.get("M2_TREE_POS_TOL", "300"))   # a cluster this close to M2's coordinate IS the tree
++# 2026-12-04 operator "it also sprayed too much right of the zone": a person stood ~25 cm from M2 (camera: 'Aryan').
++# Their cluster, 253-265 mm from M2's coordinate, passed the 300 mm gate whenever the tree's own cluster did not win,
++# and the FINAL turned onto THEM (16:06: -24.8 deg, then sprayed ~37 deg right of the tree; 15:56: -22.8 deg). The real
++# tree measured 49 and 99 mm from the coordinate. The FINAL approach (M2's last aim, close-in and spray aim) now only
++# takes a cluster within this; nothing that close = the pose aim it already checked (FINAL check), spraying from there.
++FINAL_TREE_TOL_MM = float(os.environ.get("M2_FINAL_TREE_TOL", "150"))
+ TREE_MAX_W_MM = 250.0        # wider than this is not the trunk / pot (a wall, two people)
+ TREE_FACE_TO_CENTRE_MM = 40.0  # the LiDAR sees the trunk's face; its centre is ~this further
+ FINAL_STALL_S = 0.6          # close-in: no 5 mm of progress for this long = touching something low -> stop
+@@ -1092,10 +1098,12 @@
+         self.log("  LIDAR AIM: %s seen at %+.1f deg (the pose said %+.1f): %s" % (name, b, exp_b, txt))
+         return b
+ 
+-    def _tree_at_target(self, target, name):
++    def _tree_at_target(self, target, name, tol=None):
+         """The tree identified by POSITION: (bearing + = left of the nose, nearest range, distance of its centre from the
+         target coordinate) of the LiDAR cluster nearest the target within TREE_POS_TOL_MM, agreed by 2 of 3 fresh scans;
+-        or None. Uses the live pose (a 30 cm pose error makes this miss - then it sprays from where it is, never rams)."""
++        or None. Uses the live pose (a 30 cm pose error makes this miss - then it sprays from where it is, never rams).
++        tol = the gate (default TREE_POS_TOL_MM; the FINAL approach uses FINAL_TREE_TOL_MM)."""
++        tol = TREE_POS_TOL_MM if tol is None else tol
+         p = self.perc.live_pose()
+         if p is None:
+             self.log("  TREE: no live pose - cannot place what the LiDAR sees")
+@@ -1111,13 +1119,13 @@
+                     continue
+                 xy = G.project(p[:2], G.norm_deg(p[2] + mid), rng + TREE_FACE_TO_CENTRE_MM)
+                 d = G.dist_mm(xy, target)
+-                if d <= TREE_POS_TOL_MM and (best is None or d < best[2]):
++                if d <= tol and (best is None or d < best[2]):
+                     best = (mid, rng, d)
+             if best is not None:
+                 seen.append(best)
+         if not seen:
+             self.log("  TREE: nothing within %.0f mm of %s's coordinate (pose (%.0f, %.0f) h %+.1f)"
+-                     % (TREE_POS_TOL_MM, name, p[0], p[1], p[2]))
++                     % (tol, name, p[0], p[1], p[2]))
+             return None
+         bs = sorted(q[0] for q in seen)
+         med = bs[len(bs) // 2]
+@@ -1202,7 +1210,7 @@
+         # 2026-11-21 operator "It rammed into zone!": FIND the real tree and close in by ITS measured range - never
+         # drive at the stored coordinate blind (the zone's moss / fence are under the scan plane).
+         self.c.stop(); self.c.pump(0.4)
+-        seen = self._tree_at_target(target, name)
++        seen = self._tree_at_target(target, name, tol=FINAL_TREE_TOL_MM)
+         if seen is None:
+             self.log("  FINAL: no tree found at %s's coordinate - NOT closing in (it would drive blind); spraying from here"
+                      % name)
+@@ -1215,7 +1223,7 @@
+             if ok:
+                 turned += tb
+             self.c.stop(); self.c.pump(FINAL_SETTLE_S)
+-            again = self._tree_at_target(target, name)
++            again = self._tree_at_target(target, name, tol=FINAL_TREE_TOL_MM)
+             if again is None:
+                 self.log("  FINAL: lost the tree after turning onto it - NOT closing in; spraying from here")
+                 return turned, 0.0
+@@ -1243,7 +1251,7 @@
+         self.log("  FINAL: moved %.0f mm (%s), %s mm from %s (want %.0f)"
+                  % (moved, why, "%.0f" % G.dist_mm(p3[:2], target) if p3 else "?", name, M2_STOP_MM))
+         # 2026-11-21 audit H3: the tree was found by position - aim at IT, never back at the stored coordinate + bias
+-        tree2 = self._tree_at_target(target, name)
++        tree2 = self._tree_at_target(target, name, tol=FINAL_TREE_TOL_MM)
+         if tree2 is not None:
+             tb2 = tree2[0]
+             if abs(tb2) >= M2_LIDAR_MIN_TURN_DEG:

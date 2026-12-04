@@ -1,0 +1,104 @@
+--- orig/m2_run.py	2026-12-04 16:08:13.253090635 -0500
++++ m2_run.py	2026-12-04 16:10:05.120924449 -0500
+@@ -650,6 +650,83 @@
+     return (p[0] - back * math.cos(h), p[1] - back * math.sin(h))
+ 
+ 
++# 2026-12-04 operator "the last r2 failed! why?? fix": the 16:06 sensor M2 sprayed but ended 62 mm BESIDE HOME
++# ("back home NO", rc 1); the two before ended 48 and 57 mm off. The way home's last rear turn (-100 deg, 113 mm from HOME)
++# moved the pose to 230 mm off (the turn in place pivots ahead of the scanner), the square-up fixes the HEADING only, and
++# nothing corrected the side error. After the square-up, the LIVE pose now decides (same idea as m1_simple.park_fix):
++PARK_OK_MM = 40.0            # parked = within this of HOME (back home YES is 60)
++PARK_ROUNDS = 2
++PARK_SETTLE_S = 1.2          # the turn's own scan fix lands ~1 s after it closes
++PARK_SIDE_MIN_MM = 30.0      # a side error >= this: forward for room, angle toward HOME's line, drive, square, reverse in
++PARK_ALONG_MIN_MM = 25.0     # an error along the heading >= this: straight forward / back onto HOME
++PARK_ROOM_MM = 80.0          # the wall ~64 mm behind the body at HOME: room before any turn (HOME_SQUARE_FWD_MM is 75)
++PARK_ANGLE_DEG = 35.0        # the side move is driven at this angle off +90 (small turns: small pivot shifts, and the
++                             # turn back to +90 about the same centre cancels the first one's)
++PARK_ANGLE_MAX_MM = 260.0    # longest angled move (a side error of ~150 mm)
++
++
++def park_on_home(chassis, watch, turn, pose, p):
++    """2026-12-04: after the square-up, put the SCANNER on HOME facing +90 using the live pose. Never refuses: a refused
++    turn squares up and ends the fixing; no live pose = nothing done. Returns the final settled pose."""
++    from fpms_rover2.motion import StraightDrive
++    drive = StraightDrive(chassis, pose, log=log)
++    home = G.HOME_XY
++    for r in range(1, PARK_ROUNDS + 1):
++        q = watch.settled(chassis, PARK_SETTLE_S)
++        if q is None:
++            log("  PARK FIX: no live pose - leaving it here")
++            return p
++        p = q
++        d = G.dist_mm(p[:2], home)
++        if abs(G.diff_deg(HOME_HEADING_DEG, p[2])) > 30.0:
++            log("  PARK FIX: heading %+.1f is not squared - not fixing the position" % p[2])
++            return p
++        if d <= PARK_OK_MM:
++            if r > 1:
++                log("  PARK FIX: on HOME - (%.0f, %.0f) h %+.1f, %.0f mm" % (p[0], p[1], p[2], d))
++            return p
++        hr = math.radians(p[2])
++        dx, dy = home[0] - p[0], home[1] - p[1]
++        along = dx * math.cos(hr) + dy * math.sin(hr)          # + = HOME is ahead
++        side = -dx * math.sin(hr) + dy * math.cos(hr)          # + = HOME is to the LEFT
++        log("PARK FIX %d: (%.0f, %.0f) h %+.1f is %.0f mm off HOME - %.0f mm %s, %.0f mm %s"
++            % (r, p[0], p[1], p[2], d, abs(along), "ahead" if along > 0 else "behind", abs(side),
++               "left" if side > 0 else "right"))
++        if abs(side) >= PARK_SIDE_MIN_MM:
++            sgn = 1.0 if side > 0 else -1.0
++            run = min(PARK_ANGLE_MAX_MM, abs(side) / math.sin(math.radians(PARK_ANGLE_DEG)))
++            _, mv, why = drive.go(PARK_ROOM_MM, label="park fix: forward for room")
++            log("  park fix: forward %.0f mm for room (%s)" % (mv, why))
++            q = watch.settled(chassis, PARK_SETTLE_S) or p
++            okt, _, whyt = turn.by(G.diff_deg(HOME_HEADING_DEG + sgn * PARK_ANGLE_DEG, q[2]),
++                                   "park fix: angle %s toward HOME's line" % ("left" if sgn > 0 else "right"),
++                                   allow_arc=False)
++            if okt:
++                _, mv, why = drive.go(run, label="park fix: across onto HOME's line")
++                log("  park fix: %.0f of %.0f mm at %+.0f deg (%s)" % (mv, run, sgn * PARK_ANGLE_DEG, why))
++            else:
++                log("  park fix: the angle turn was refused (%s) - squaring up and stopping the fix" % whyt)
++            q = watch.settled(chassis, PARK_SETTLE_S) or p
++            okt2, _, why2 = turn.by(G.diff_deg(HOME_HEADING_DEG, q[2]), "park fix: square up", allow_arc=False)
++            p = watch.settled(chassis, PARK_SETTLE_S) or q
++            if not okt or not okt2:
++                log("  park fix: square up %s - (%.0f, %.0f) h %+.1f" % ("ok" if okt2 else why2, p[0], p[1], p[2]))
++                return p
++        hr = math.radians(p[2])
++        dx, dy = home[0] - p[0], home[1] - p[1]
++        along = dx * math.cos(hr) + dy * math.sin(hr)
++        if abs(along) >= PARK_ALONG_MIN_MM:
++            kw = {"floor_half_mm": G.BODY_HALF_MM + 20.0} if along < 0 else {}
++            _, mv, why = drive.go(abs(along), reverse=along < 0,
++                                  label="park fix: %s onto HOME" % ("back" if along < 0 else "forward"), **kw)
++            log("  park fix: %s %.0f of %.0f mm (%s)" % ("back" if along < 0 else "forward", mv, abs(along), why))
++        elif abs(side) < PARK_SIDE_MIN_MM:
++            break                                   # off by less than one drivable move - leave it
++    p = watch.settled(chassis, PARK_SETTLE_S) or p
++    log("  PARK FIX: done - (%.0f, %.0f) h %+.1f, %.0f mm from HOME" % (p[0], p[1], p[2], G.dist_mm(p[:2], home)))
++    return p
++
++
+ def rear_body_only(chassis):
+     """2026-11-22: the reverse guard for the room-to-turn move retraced into HOME - the BODY gap behind only."""
+     s = chassis.scan()
+@@ -1094,6 +1171,8 @@
+                     log("  still %+.1f deg off - carry me onto HOME facing forward" % G.diff_deg(90.0, p[2]))
+                 else:
+                     log("  square: facing %+.1f, %.0f mm from HOME" % (p[2], G.dist_mm(p[:2], G.HOME_XY)))
++        if p is not None and abs(G.diff_deg(90.0, p[2])) <= 120.0:
++            p = park_on_home(chassis, watch, turn, pose, p)     # 2026-12-04: the side error too, on the live pose
+         return True, p
+     finally:
+         try:
+@@ -1197,6 +1276,8 @@
+                     log("  still %+.1f deg off - carry me onto HOME facing forward" % G.diff_deg(90.0, p[2]))
+                 else:
+                     log("  square: facing %+.1f, %.0f mm from HOME" % (p[2], G.dist_mm(p[:2], G.HOME_XY)))
++        if p is not None and abs(G.diff_deg(90.0, p[2])) <= 120.0:
++            p = park_on_home(chassis, watch, turn, pose, p)     # 2026-12-04: the side error too, on the live pose
+         return True, p
+     finally:
+         try:

@@ -137,3 +137,16 @@ Files: `r1-code/scripts/` (m3_pursuit.py 93464fc9, water_refill_r1.py bb81859f),
 - **Driven:** M1 #80 (21:02): HOME leg 17.4 s (was 35.4 s), straight into the refill. Its spray was SILENT: the spray switch board's LED stayed dark even with 3V3 on its old signal wire. The operator replaced the signal wires. M1 #81 (21:15): wheels 0.55 s, M1 364 mm, sprayed 6.57 s, HOME 16.4 s, refill 7 mm from HOME, face-forward +0.5 deg, final HOME 1 mm.
 - **NOT exercised:** a zone-sensor start with the skip (both proofs used the Cortex button); the TANK FULL square-up fallback (offline only); the refill pump (the tank sensor is stuck ~480 = PUMP NOT VERIFIED). After the face-forward turn the LiDAR still says ~14 deg more than the gyro.
 - **Undo:** `SKIP_HOME_STOP = False` in panel_map.py, then `systemctl --user restart fpms-cortex-backend` (both rovers idle). On Rover 1: `git checkout COMPETITION-20261202 -- scripts/m3_pursuit.py scripts/water_refill_r1.py`.
+
+## 2026-12-04 16:18: Rover 2 M2 sprays the TREE (not a person) and parks ON HOME - tag `R2-M2-AIM-HOME-20261204` = ce16911 (operator: "Yes, on the tree - save it")
+Files in `r2-system/patches-20261204/` (whole files, diffs, offline tests, the failed 16:06 and the proving 16:18 run logs).
+- **The failure (operator: "the last r2 failed! why??", "it also sprayed too much right of the zone"):** the 16:06 sensor M2 sprayed about 37 deg right of the tree and ended 62 mm beside HOME (rc 1). The 15:46 and 15:56 runs ended 48 and 57 mm off.
+- **AIM** (`mission.py` e63dbe86, commit ce16911):
+  - Cause: a person stood about 25 cm from M2 (the camera named them). The FINAL tree lock took any cluster within 300 mm of M2's coordinate. The person (253-265 mm off) won whenever the tree's own cluster didn't, so it turned 25 deg onto them.
+  - Now the FINAL approach only takes a cluster within 150 mm (`M2_FINAL_TREE_TOL`). The real tree measured 49 and 99 mm off. With nothing that close, it sprays on the pose aim it already checked. M1 SIMPLE's pot lock keeps 300.
+- **HOME** (`m2_run.py` 7edd0d42, commit 003c8b0):
+  - Cause: the last rear turn near HOME moves the pose (the turn pivots ahead of the scanner), and the square-up fixes only the heading.
+  - Now, after the square-up, if the live pose is more than 40 mm off: forward 80 mm for room, angle 35 deg toward HOME's line, drive, square up, reverse straight onto HOME. Up to 2 rounds.
+- **Proving run 16:18 (M2 button), rc 0, 77 s:** the person was beside M2 again and nothing was within 150 mm, so it sprayed on the pose aim (-1.8 deg). The operator saw it hit the tree. It parked 54 mm off, the park fix drove it back on, and it finished 34 mm from HOME ("back home YES").
+- **Not exercised:** the new gate actually taking the tree (offline only), a second park-fix round, the M1/refill park fix (33e3738), the no-stall boost.
+- **Undo** on Rover 2: `git checkout R2-SAVE-20261203 -- m2-flawless/fpms_rover2/scripts/m2_run.py m2-flawless/fpms_rover2/fpms_rover2/mission.py`, then `sudo systemctl restart fpms-m1-warm fpms-m2-warm`.

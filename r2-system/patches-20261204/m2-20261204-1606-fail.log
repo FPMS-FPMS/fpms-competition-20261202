@@ -1,0 +1,190 @@
+WARM START: Run M2 taken - pre-loaded, no start-up wait
+RELEASE: estop clear, water board OK (pre-loaded M2, no new ROS node)
+POSE: fixed, 63 mm / -1.7 deg from HOME - kept
+LIDAR: LiDAR view clear (from fpms_pose)
+LIVE POSE: fpms_pose (903, 176) h +88.3 - the way home will close the loop on it
+HOME MARK: NOT checked this start - the rover has moved since the last Reset Pose (1922 s ago). Press Reset Pose at HOME to check the placement
+WARM: start checks took 0.01 s after Run - the outbound starts now
+21:06:02    0.0s PRE-FLIGHT
+21:06:02    0.0s   estop  clear
+21:06:02    0.0s   bridge visible (/bridge_arm)
+21:06:02    0.0s   water  board talking
+21:06:02    0.0s   lidar  357 usable returns, median of 5 scans (need 120)
+21:06:02    0.0s   imu    live, -0.5 deg/s at rest
+21:06:02    0.0s   odom   live
+21:06:02    0.0s   camera live
+21:06:02    0.0s   space  nearest object is 100mm from the BODY
+21:06:02    0.0s   saw    14 cluster(s) on the floor
+21:06:02    0.0s             -139.0 deg     526 mm   690 mm wide  (83 returns)
+21:06:02    0.0s              -93.5 deg    2223 mm   116 mm wide  (4 returns)
+21:06:02    0.0s              -86.5 deg     935 mm   114 mm wide  (8 returns)
+21:06:02    0.0s              -68.5 deg    2592 mm  1122 mm wide  (26 returns)
+21:06:02    0.0s              -49.0 deg    3103 mm   325 mm wide  (7 returns)
+21:06:02    0.0s              -36.5 deg    3490 mm   183 mm wide  (4 returns)
+21:06:02    0.0s START POSE: the LIVE pose (903, 176) h +88.3 - not an assumed HOME
+
+21:06:02    0.0s ROOM TO TURN: 100mm behind me (-149 deg) - forward 50mm first
+21:06:02    0.1s   bridge ARMED (1 subscriber(s) matched)
+21:06:02    0.1s   room to turn forward 50mm (wheel 48, cut at 40, scale x1.039)
+21:06:04    1.4s     coast was 25mm (lead now 29)
+21:06:04    1.4s     moved 67mm (wheel 65 x1.039), completed
+21:06:04    1.4s    moved 67mm (completed)
+21:06:04    1.4s PLAN
+21:06:04    1.8s   obstacle map agreed over 5 scans (a cluster must appear in 3 of them)
+21:06:04    1.8s   saw Obstacle((907, 773), r=80, n=7)
+21:06:04    1.9s   TURN 1    +35.7 deg   heading  +88.3 -> +124.0
+21:06:04    1.9s   MOVE 1      698 mm     to elbow (514, 822)
+21:06:04    1.9s   TURN 2    -84.3 deg   heading +124.0 ->  +39.7
+21:06:04    1.9s   MOVE 2      204 mm     to stop (672, 952)
+21:06:04    1.9s   ------      902 mm total, worst body clearance 86 mm
+21:06:04    1.9s   bridge ARMED (1 subscriber(s) matched)
+21:06:04    1.9s   TURN 1: heading +88.3 -> +124.0  (turn +35.7 deg)
+21:06:04    1.9s     object 179mm away - too close to reason about, short bursts
+21:06:04    1.9s     burst 1: +35.7 deg to go -> duty 50 for 0.46s (IMU-stopped, gap watched live)
+21:06:08    5.3s       gyro stop: 2.72s (gyro (board spin 80, 25 deg/s)), gyro x0.98 said 35.3 at the stop, 33.5 settled (coast 0.1)
+21:06:08    5.3s       chassis is turning at x1.03 of calibration (was x0.66)
+21:06:08    5.3s       delivered +36.8, total +36.8 of +35.7
+21:06:08    5.3s   MOVE 1 forward 698mm (wheel 672, cut at 643, scale x1.039)
+21:06:12    9.8s     coast was 57mm (lead now 43)
+21:06:12    9.8s     LiDAR says 711mm, wheels said 700 - scale now x1.027
+21:06:12    9.8s     moved 719mm (wheel 700 x1.027), completed
+21:06:13   10.6s   CORNER: the planned next leg is still clear (224 mm) - on to the stop from the live pose
+21:06:13   10.6s   TURN 2: heading +127.0 -> +48.4  (turn -78.6 deg)
+21:06:13   10.6s     object 231mm away and a -78.6 deg swing arcs 181mm - only 50mm would be left, short bursts
+21:06:13   10.6s     burst 1: -78.6 deg to go -> duty 50 for 0.78s (IMU-stopped, gap watched live)
+21:06:21   18.4s       gyro stop: 7.07s (gyro (board spin 80, 10 deg/s)), gyro x0.97 said 77.6 at the stop, 77.8 settled (coast 0.0)
+21:06:21   18.6s       chassis is turning at x1.15 of calibration (was x1.03)
+21:06:21   18.6s       delivered -77.2, total -77.2 of -78.6
+21:06:21   18.6s   MOVE 2 forward 263mm (wheel 256, cut at 213, scale x1.027)
+21:06:23   20.6s     coast was 37mm (lead now 40)
+21:06:23   20.6s     LiDAR says 285mm, wheels said 250 - scale now x1.084
+21:06:23   20.6s     moved 271mm (wheel 250 x1.084), completed
+21:06:23   20.6s DOCK: 455mm from M2 (asked to stop at 462)
+21:06:23   20.6s     landmark: -24.5 deg, 412mm surface, 79mm wide, 12 returns (19 other cluster(s) rejected)
+21:06:23   20.6s   landmark fix: camera puts it at +10.0, LiDAR at -24.5 - not the same object
+21:06:23   20.6s   camera check at -11.1 deg: SEES SOMETHING ELSE - sees 'Aryan' (not potted plant/pottedplant/vase) at -8.7 deg in 17 of 29 frames, 2.4 deg from the LiDAR's answer
+21:06:24   21.6s   FINAL: live pose (674, 1035) h +45.1: M2 -14.1 deg off the nose, 411 mm
+21:06:24   21.6s   FINAL: aim bias -4.0 deg (operator: face more right) -> turn -18.1
+21:06:24   21.6s     object 130mm away - too close to reason about, short bursts
+21:06:24   21.6s     burst 1: -18.1 deg to go -> duty 50 for 0.15s (IMU-stopped, gap watched live)
+21:06:26   23.7s       gyro stop: 1.44s (gyro (board spin 80, 7 deg/s)), gyro x0.97 said 17.2 at the stop, 15.7 settled (coast 0.1)
+21:06:26   23.8s       chassis is turning at x1.22 of calibration (was x1.15)
+21:06:26   23.8s       delivered -14.9, total -14.9 of -18.1
+21:06:26   23.8s     object 102mm away - too close to reason about, short bursts
+21:06:26   23.8s     burst 2: -3.3 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+21:06:27   24.7s       gyro stop: 0.18s (gyro), gyro x0.94 said 3.2 at the stop, 2.8 settled (coast 0.1)
+21:06:27   24.8s       chassis is turning at x0.74 of calibration (was x1.22)
+21:06:27   24.8s       delivered -2.9, total -17.7 of -18.1
+21:06:27   24.8s   FINAL: aimed -18.1 deg (2 burst(s))
+21:06:28   25.9s   FINAL check 1: fresh live pose (690, 1051) h +26.8 -> M2 -0.6 deg off the aim, 389 mm
+21:06:29   26.5s   TREE: M2 found at -24.8 deg, 480 mm (its centre 253 mm from the coordinate)
+21:06:29   26.5s     object 113mm away - too close to reason about, short bursts
+21:06:29   26.5s     burst 1: -24.8 deg to go -> duty 50 for 0.20s (IMU-stopped, gap watched live)
+21:06:32   29.5s       gyro stop: 2.22s (gyro (board spin 80, 9 deg/s)), gyro x0.94 said 23.7 at the stop, 22.2 settled (coast 0.1)
+21:06:32   29.5s       chassis is turning at x1.06 of calibration (was x0.74)
+21:06:32   29.5s       delivered -21.7, total -21.7 of -24.8
+21:06:32   29.5s     object 112mm away - too close to reason about, short bursts
+21:06:32   29.5s     burst 2: -3.1 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+21:06:33   30.4s       gyro stop: 0.22s (gyro), gyro x0.94 said 4.2 at the stop, 3.6 settled (coast 0.0)
+21:06:33   30.5s       chassis is turning at x0.70 of calibration (was x1.06)
+21:06:33   30.5s       delivered -3.7, total -25.4 of -24.8
+21:06:33   30.5s   TREE: turned -24.8 deg onto it (2 burst(s))
+21:06:34   31.8s   TREE: now +37.3 deg, 320 mm
+21:06:34   31.8s   FINAL: the tree is 320 mm from the LiDAR (stand-off 390) - no move
+21:06:35   32.8s   full stop, settled 1.0s (0mm of creep in the last 0.3s)
+21:06:35   32.8s   SPRAY 1500ms
+21:06:35   32.8s     waterd: {'ok': True, 'sent': 'SPRAY:1500'}
+21:06:35   32.8s   holding still 2.0s for the pump to finish
+21:06:37   34.9s   spray done
+
+OUTBOUND DONE: sprayed True | 2 leg(s) | at (672, 962) heading +6.7
+  leg 1: 719 mm on +124.0 from (905, 243)
+  leg 2: 271 mm on +48.4 from (497, 755)
+WAY HOME: the room-to-turn move ended at (905, 236), 100 mm from HOME (live pose) - back through it, then straight back into HOME
+WAY HOME, CLOSED-LOOP: through (531, 710), (905, 236) then HOME
+  bridge ARMED (1 subscriber(s) matched)
+UNDOCK: straight back 150 mm before turning
+  undocked 153 mm (completed)
+DIRECT HOME? line to HOME passes 138 mm from something (need 220) - via the elbow
+TO leg 3 start (531, 710): live pose (576, 1082) h +0.1, 375 mm, rear turn +83.0
+    object 209mm away and a +83.0 deg swing arcs 190mm - only 20mm would be left, short bursts
+    burst 1: +83.0 deg to go -> duty 50 for 1.07s (IMU-stopped, gap watched live)
+      gyro stop: 7.61s (gyro (board spin 80, 21 deg/s)), gyro x1.02 said 81.9 at the stop, 80.5 settled (coast 0.0)
+      chassis is turning at x0.93 of calibration (was x0.70)
+      delivered +77.1, total +77.1 of +83.0
+    object 172mm away - too close to reason about, short bursts
+    burst 2: +5.9 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+      gyro stop: 0.56s (gyro), gyro x1.01 said 6.1 at the stop, 5.3 settled (coast 0.0)
+      chassis is turning at x0.75 of calibration (was x0.93)
+      delivered +6.2, total +83.4 of +83.0
+     back    0/ 340 mm  off-line   0  heading +85.3
+     back   20/ 340 mm  off-line   4  heading +80.4
+     back   80/ 340 mm  off-line   8  heading +81.2
+     back  150/ 340 mm  off-line  18  heading +87.9
+     back  210/ 340 mm  off-line  19  heading +92.0
+  reversed along the line to leg 3 start: ok (307 mm)
+TO leg 2 start (905, 236): live pose (524, 700) h +95.7, 600 mm, rear turn +33.6
+    object 198mm away - too close to reason about, short bursts
+    burst 1: +33.6 deg to go -> duty 50 for 0.37s (IMU-stopped, gap watched live)
+      gyro stop: 3.11s (gyro (board spin 80, 17 deg/s)), gyro x1.01 said 33.7 at the stop, 33.1 settled (coast 0.0)
+      chassis is turning at x0.93 of calibration (was x0.75)
+      delivered +31.9, total +31.9 of +33.6
+     back    0/ 580 mm  off-line   3  heading +129.1
+     back   10/ 580 mm  off-line   2  heading +123.1
+     back   70/ 580 mm  off-line   5  heading +123.4
+     back  150/ 580 mm  off-line  10  heading +125.8
+     back  230/ 580 mm  off-line  18  heading +130.3
+     back  330/ 580 mm  off-line  18  heading +133.6
+     back  430/ 580 mm  off-line  10  heading +134.6
+     back  550/ 580 mm  off-line   3  heading +133.2
+  reversed along the line to leg 2 start: ok (559 mm)
+  (not the straight-in: -94 mm beside the HOME line, 62 mm in front of HOME)
+TO HOME (842, 158): live pose (937, 220) h +133.6, 113 mm, rear turn -100.2
+    object 123mm away - too close to reason about, short bursts
+    burst 1: -100.2 deg to go -> duty 50 for 1.11s (IMU-stopped, gap watched live)
+      gyro stop: 13.52s (gyro (board spin 80, 20 deg/s)), gyro x0.94 said 99.2 at the stop, 98.3 settled (coast 0.0)
+      chassis is turning at x1.07 of calibration (was x0.93)
+      delivered -104.1, total -104.1 of -100.2
+    object 170mm away - too close to reason about, short bursts
+    burst 2: +3.9 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+      gyro stop: 0.28s (gyro), gyro x0.99 said 7.6 at the stop, 8.6 settled (coast 0.0)
+      chassis is turning at x0.94 of calibration (was x1.07)
+      delivered +8.9, total -95.2 of -100.2
+    object 150mm away - too close to reason about, short bursts
+    burst 3: -5.1 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+      gyro stop: 0.17s (gyro), gyro x0.96 said 5.8 at the stop, 5.2 settled (coast 0.0)
+      chassis is turning at x0.78 of calibration (was x0.94)
+      delivered -6.8, total -101.9 of -100.2
+     back    0/ 230 mm  off-line   7  heading +32.4
+     back   20/ 230 mm  off-line   4  heading +38.9
+     back   20/ 230 mm  off-line   4  heading +46.0
+     back   30/ 230 mm  off-line   6  heading +51.0
+     back   90/ 230 mm  off-line  25  heading +57.6
+     back  100/ 230 mm  off-line  26  heading +64.8
+     back  180/ 230 mm  off-line  36  heading +71.1
+  reversed along the line to HOME: ok (193 mm)
+SQUARE UP to +90.0 (live heading +74.2)
+    object 168mm away - too close to reason about, short bursts
+    burst 1: +15.8 deg to go -> duty 50 for 0.20s (IMU-stopped, gap watched live)
+      gyro stop: 1.39s (gyro (board spin 80, 5 deg/s)), gyro x0.99 said 14.9 at the stop, 10.8 settled (coast 0.0)
+      chassis is turning at x0.83 of calibration (was x0.78)
+      delivered +13.5, total +13.5 of +15.8
+  in-place turn blocked (1 burst(s)) - forward 75 mm for room, then back onto HOME
+  square-up: forward for room forward 75mm (wheel 69, cut at 40, scale x1.084)
+    coast was 24mm (lead now 32)
+    moved 70mm (wheel 64 x1.084), completed
+  forward 70 mm (completed)
+    object 174mm away - too close to reason about, short bursts
+    burst 1: +3.6 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+      gyro stop: 0.16s (gyro), gyro x1.09 said 5.6 at the stop, 4.3 settled (coast 0.0)
+      chassis is turning at x0.61 of calibration (was x0.83)
+      delivered +4.2, total +4.2 of +3.6
+  turned to +90: ok
+  square-up: back onto HOME back 70mm (wheel 72, cut at 40, scale x0.974)
+    coast was 31mm (lead now 35)
+    moved 69mm (wheel 71 x0.974), completed
+  reversed 69 mm back onto HOME (completed)
+  square: facing +91.0, 62 mm from HOME
+  bridge DISARMED (1 subscriber(s) matched)
+
+M2 DONE: sprayed True, back home NO - finished (781, 157) heading +91.0, 62 mm from HOME (live pose)
