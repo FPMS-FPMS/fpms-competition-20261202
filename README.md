@@ -203,3 +203,13 @@ https://github.com/FPMS-FPMS/fpms-competition-20261202/releases/tag/SAVE-2026120
 - Rover 1: tag R1-SAVE-20261204b = d3db998; the watchdog fix 0587858 is a separate file.
 - Release notes explain what is in each file, how to join and check the parts, and what was left out (keys, histories, Wi-Fi configs).
 - The full hub byte archive stays on the hub (`~/fpms-staged/save-20261204-ALL/hub/`). So do R1's full private home copy and the R2 uncleaned archive.
+
+## 2026-12-04 19:0x: FPMS Hub as an iPhone app (operator: "make it a iOS downloadable app") + new PIN
+- On the iPhone, open **`http://192.168.50.1:8780/hub/app`** in Safari (or the hub's home Wi-Fi address), then: Download for iPhone → Settings → Profile Downloaded → Install. The **FPMS Hub** icon appears on the Home Screen and opens Cortex full screen.
+  - The profile is a full-screen Web Clip (`com.apple.webClip.managed`) pointing at the address it was downloaded from.
+  - The app keeps its own login (enter the PIN once).
+  - A native App Store app would need a Mac and an Apple developer account; this needs neither.
+- The pages also carry home-screen app tags (manifest, icons, standalone), so Safari "Add to Home Screen" gives the same app.
+- Icon: `hub/patches-20261204/fpms-hub/icons/` (drawn by `mkicon.py` in Cortex's colours).
+- PIN changed by the operator. It is only in `~/.config/fpms-hub/pin` on the hub, never in this public repo. Old sessions were cleared.
+- Checked here: the profile parses (plistlib + xmllint), its URL, icon and full-screen setting; the manifest and icons; old PIN refused, new PIN works; Cortex pages carry the app tags. **Not yet installed on a real iPhone.**

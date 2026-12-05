@@ -24,6 +24,62 @@ const PX_HOST = /^192\.168\.50\.(\d{1,3})$/;          // FPMS_Net rovers only
 const PX_PORTS = new Set([9090, 8095, 8088]);          // rosbridge, R2 camera, R2 water status
 const PX_RE = /^\/hub\/px\/([0-9.]+):(\d+)(\/.*)?$/;
 
+// 2026-12-04 operator "make it a iOS downloadable app": home-screen app = an iOS profile with a full-screen Web Clip
+// (/hub/app -> /hub/FPMS-Hub.mobileconfig), plus PWA tags so Safari "Add to Home Screen" gives the same app.
+const ICONS = {};
+for (const n of [180, 512]) {
+  try { ICONS[n] = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'icons', `icon-${n}.png`)); } catch {}
+}
+const APP_HEAD = '<link rel="manifest" href="/hub/manifest.json"><link rel="apple-touch-icon" href="/hub/icon-180.png">'
+  + '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
+  + '<meta name="apple-mobile-web-app-title" content="FPMS Hub"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
+  + '<meta name="theme-color" content="#3f7d54">';
+const MANIFEST = JSON.stringify({ name: 'FPMS Hub', short_name: 'FPMS Hub', start_url: '/', scope: '/', display: 'standalone',
+  background_color: '#1f3a29', theme_color: '#3f7d54',
+  icons: [{ src: '/hub/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/hub/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+function safeHost(h) { return /^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(String(h || '')) ? String(h) : '192.168.50.1:' + PORT; }
+function uuidFrom(text) {
+  const h = crypto.createHash('sha1').update(text).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`.toUpperCase();
+}
+function mobileconfig(host) {
+  const url = `http://${host}/`;
+  const net = host.startsWith('192.168.50.') ? 'FPMS_Net' : 'this network';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>FullScreen</key><true/>
+      <key>Icon</key><data>${(ICONS[180] || Buffer.alloc(0)).toString('base64')}</data>
+      <key>IgnoreManifestScope</key><true/>
+      <key>IsRemovable</key><true/>
+      <key>Label</key><string>FPMS Hub</string>
+      <key>PayloadDescription</key><string>Cortex for Rover 1 and Rover 2, full screen, at ${url}</string>
+      <key>PayloadDisplayName</key><string>FPMS Hub</string>
+      <key>PayloadIdentifier</key><string>local.fpms.hub.webclip.${uuidFrom('clip ' + host)}</string>
+      <key>PayloadType</key><string>com.apple.webClip.managed</string>
+      <key>PayloadUUID</key><string>${uuidFrom('clip ' + host)}</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>Precomposed</key><true/>
+      <key>URL</key><string>${url}</string>
+    </dict>
+  </array>
+  <key>PayloadDescription</key><string>Adds the FPMS Hub app to the Home Screen. It opens Cortex (${url}) full screen while the iPhone is on ${net}. Nothing else on the iPhone is changed.</string>
+  <key>PayloadDisplayName</key><string>FPMS Hub</string>
+  <key>PayloadIdentifier</key><string>local.fpms.hub.${uuidFrom('profile ' + host)}</string>
+  <key>PayloadOrganization</key><string>FPMS</string>
+  <key>PayloadRemovalDisallowed</key><false/>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadUUID</key><string>${uuidFrom('profile ' + host)}</string>
+  <key>PayloadVersion</key><integer>1</integer>
+</dict>
+</plist>
+`;
+}
+
 fs.mkdirSync(CONF, { recursive: true, mode: 0o700 });
 if (!fs.existsSync(PIN_FILE)) {
   fs.writeFileSync(PIN_FILE, String(crypto.randomInt(100000, 1000000)) + '\n', { mode: 0o600 });
@@ -66,9 +122,9 @@ function failed(ip) {
   fails.set(ip, f);
 }
 
-const LOGIN_HTML = (msg, next) => `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FPMS Hub</title>
+const PAGE_HEAD = (title) => `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title}</title>${APP_HEAD}
 <style>
 :root{--bg:#0f1a14;--card:#16261d;--line:#2a4535;--ink:#e6f2ea;--dim:#9db8a7;--acc:#5fd08a;--bad:#ff8a7a}
 @media (prefers-color-scheme: light){:root{--bg:#eef5f0;--card:#ffffff;--line:#c9dccf;--ink:#13261b;--dim:#4d6b58;--acc:#1f8a4c;--bad:#b3261e}}
@@ -80,13 +136,32 @@ input{font:600 26px/1 ui-monospace,Menlo,monospace;letter-spacing:.3em;text-alig
 border:1px solid var(--line);background:var(--bg);color:var(--ink)}input:focus{outline:2px solid var(--acc);outline-offset:1px}
 button{font:600 17px/1 system-ui,sans-serif;padding:13px;border:0;border-radius:10px;background:var(--acc);color:#06130b;cursor:pointer}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.err{color:var(--bad);font-size:14px;min-height:1em}
-</style></head><body>
+a{color:var(--acc)}.small{font-size:13px;color:var(--dim);text-align:center}
+.card{width:min(420px,92vw);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 22px;display:grid;gap:14px}
+.app{display:flex;gap:14px;align-items:center}.app img{width:64px;height:64px;border-radius:15px}
+a.btn{display:block;text-align:center;text-decoration:none;font:600 17px/1 system-ui,sans-serif;padding:15px;border-radius:10px;background:var(--acc);color:#06130b}
+ol{margin:0;padding-left:20px;display:grid;gap:8px;font-size:15px}
+</style></head><body>`;
+const LOGIN_HTML = (msg, next) => PAGE_HEAD('FPMS Hub') + `
 <form method="post" action="/hub/login">
 <h1>FPMS Hub</h1><p>Cortex for Rover 1 and Rover 2. Enter the hub PIN.</p>
-<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" autofocus required aria-label="PIN">
+<input name="pin" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" autofocus required aria-label="PIN">
 <input type="hidden" name="next" value="${String(next || '/').replace(/[^A-Za-z0-9/_.?=&%-]/g, '')}">
 <button type="submit">Open Cortex</button><div class="err" role="alert">${msg || ''}</div>
+<p class="small"><a href="/hub/app">Put FPMS Hub on your iPhone</a></p>
 </form></body></html>`;
+const INSTALL_HTML = (host) => PAGE_HEAD('FPMS Hub for iPhone') + `
+<main class="card">
+<div class="app"><img src="/hub/icon-180.png" alt=""><div><h1>FPMS Hub</h1><p>Cortex for Rover 1 and Rover 2, as an app.</p></div></div>
+<p>Puts FPMS Hub on your Home Screen. It opens Cortex full screen and works while the iPhone is on this network (${host}).</p>
+<a class="btn" href="/hub/FPMS-Hub.mobileconfig">Download for iPhone</a>
+<ol>
+<li>Open this page in <b>Safari</b>, tap <b>Download for iPhone</b>, then <b>Allow</b>.</li>
+<li>Open <b>Settings</b>, tap <b>Profile Downloaded</b>, then <b>Install</b>. It says "Not Verified": that is normal for a profile made here.</li>
+<li>Open <b>FPMS Hub</b> on your Home Screen and enter the hub PIN once.</li>
+</ol>
+<p class="small">Without a profile: in Safari tap Share, then Add to Home Screen.</p>
+</main></body></html>`;
 
 const SHIM = `<script>/* FPMS Hub: rover URLs on FPMS_Net go through the hub */(function(){
 var P=/^192\\.168\\.50\\.\\d{1,3}$/;
@@ -144,7 +219,7 @@ function proxy(req, res, t) {
       pres.on('data', (c) => chunks.push(c));
       pres.on('end', () => {
         let html = Buffer.concat(chunks).toString('utf8');
-        html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + SHIM) : SHIM + html;
+        html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + APP_HEAD + SHIM) : APP_HEAD + SHIM + html;
         const hdr = { ...pres.headers };
         delete hdr['content-length']; delete hdr['content-encoding'];
         hdr['content-length'] = Buffer.byteLength(html);
@@ -188,6 +263,15 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, 'text/html; charset=utf-8', LOGIN_HTML('', u.searchParams.get('next')));
   }
   if (u.pathname === '/hub/health') return send(res, 200, 'application/json', '{"ok":true}');
+  if (u.pathname === '/hub/app') return send(res, 200, 'text/html; charset=utf-8', INSTALL_HTML(safeHost(req.headers.host)));
+  if (u.pathname === '/hub/FPMS-Hub.mobileconfig') {
+    console.log('[hub] iPhone profile downloaded from ' + ip + ' for ' + safeHost(req.headers.host));
+    return send(res, 200, 'application/x-apple-aspen-config', mobileconfig(safeHost(req.headers.host)),
+      { 'content-disposition': 'attachment; filename="FPMS-Hub.mobileconfig"' });
+  }
+  if (u.pathname === '/hub/manifest.json') return send(res, 200, 'application/manifest+json', MANIFEST);
+  const ic = { '/hub/icon-180.png': 180, '/hub/icon-512.png': 512, '/apple-touch-icon.png': 180, '/apple-touch-icon-precomposed.png': 180 }[u.pathname];
+  if (ic && ICONS[ic]) return send(res, 200, 'image/png', ICONS[ic], { 'cache-control': 'public, max-age=86400' });
   if (!authed(req)) {
     if (String(req.headers.accept || '').includes('text/html'))
       return send(res, 302, 'text/plain', 'login', { location: '/hub/login?next=' + encodeURIComponent(u.pathname === '/hub/' || u.pathname === '/hub' ? '/' : req.url) });
