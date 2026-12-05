@@ -246,3 +246,12 @@ Operator: "when it was home, please HARDCODE it to face home by turning to the r
 - **Checked:** flashed at 12:36 over the native port; the board reported `ID FPMS-WATER-S3 v8.11`; a 1 s test spray at 12:37 sprayed (operator).
 - **Not yet known:** no mission has used v8.11 yet, so it isn't proven that the soft start stops the fuse trips.
 - **Rollback:** `water/firmware-v8.10-uart-20261122.bin` on the rover.
+
+## 2026-12-04 21:1x / uploaded 2026-12-05 15:30: full byte save of both rovers = release **SAVE-20261204b**
+https://github.com/FPMS-FPMS/fpms-competition-20261202/releases/tag/SAVE-20261204b has 13 files. All uploaded sizes match the local files.
+- Rover 2: `r2-SAVE-20261204b.bundle` (history up to 6cff2ec) and `r2-R2-M2-HOME-RIGHT-20261205.bundle` (the same plus the tags `R2-SPRAY-OK-20261204` and `R2-M2-HOME-RIGHT-20261205`).
+  - Rover 2's byte archive is here too this time, cleaned: `r2-bytes-clean-SAVE-20261204b.tar.gz.part-00` + `part-01` (2.6 GB). Join with `cat`, then check with `SHA256SUMS-r2`.
+- Rover 1: `r1-fpms_rover1-SAVE-20261204b.bundle` (HEAD 0587858), `r1-fpms_rover1-R1-SAVE-20261204c.bundle` (tag R1-SAVE-20261204c = db68fb1, deep sleep), `r1-home` / `r1-system` archives, `r1-git-state.txt`, `README-r1.md`, `SHA256SUMS-r1`.
+- `SHA256SUMS-later-tags` covers the two bundles made after the main copy.
+- Not in this release: Rover 2's water firmware v8.11 (tag R2-WATER-V811-20261205, 5e06d05). It is in this repo under `r2-system/patches-20261205/water-v8.11/`.
+- Left out of every file: .ssh keys, shell history, the Chromium profile, the Arduino secret, Wi-Fi configs.
