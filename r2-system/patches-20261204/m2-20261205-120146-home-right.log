@@ -1,0 +1,279 @@
+12:01:46 === M2 FULL RUN - proven outbound, spray, retrace home   [~/run-m2step --go 2>&1 | python3 -u ~/fpms_rover2/scripts/narrate.py; exit ${PIPESTATUS[0]}]
+12:01:46 [SENSOR: M2 started by the sensor (next sensor start of M2 in 10 min at the earliest)]
+12:01:46 WARM START: Run M2 taken - pre-loaded, no start-up wait
+12:01:46 RELEASE: estop clear, water board OK (pre-loaded M2, no new ROS node)
+12:01:46 ROVER> Emergency stop is clear.
+12:01:46 POSE: fixed, 38 mm / +2.8 deg from HOME - kept
+12:01:46 LIDAR: LiDAR view clear (from fpms_pose)
+12:01:46 LIVE POSE: fpms_pose (875, 138) h +92.8 - the way home will close the loop on it
+12:01:46 HOME MARK: NOT checked this start - the rover has moved since the last Reset Pose (834 s ago). Press Reset Pose at HOME to check the placement
+12:01:46 WARM: start checks took 0.01 s after Run - the outbound starts now
+12:01:46 17:01:46    0.0s PRE-FLIGHT
+12:01:46 ROVER> Running my pre-flight checks...
+12:01:46 17:01:46    0.0s   estop  clear
+12:01:46 ROVER> Emergency stop is clear.
+12:01:46 17:01:46    0.0s   bridge visible (/bridge_arm)
+12:01:46 17:01:46    0.0s   water  board talking
+12:01:46 17:01:46    0.0s   lidar  358 usable returns, median of 5 scans (need 120)
+12:01:46 ROVER> My LiDAR is awake - 358 points around me.
+12:01:46 17:01:46    0.0s   imu    live, -0.2 deg/s at rest
+12:01:46 17:01:46    0.0s   odom   live
+12:01:46 17:01:46    0.0s   camera live
+12:01:46 ROVER> Camera is on.
+12:01:46 17:01:46    0.0s   space  nearest object is 199mm from the BODY
+12:01:46 17:01:46    0.0s   saw    11 cluster(s) on the floor
+12:01:46 17:01:46    0.0s             -139.5 deg     532 mm   691 mm wide  (82 returns)
+12:01:46 17:01:46    0.0s              -92.0 deg    2284 mm   239 mm wide  (7 returns)
+12:01:46 17:01:46    0.0s              -85.5 deg    3438 mm   300 mm wide  (6 returns)
+12:01:46 17:01:46    0.0s              -64.0 deg    2763 mm  1616 mm wide  (35 returns)
+12:01:46 17:01:46    0.0s              -34.5 deg     771 mm   228 mm wide  (18 returns)
+12:01:46 17:01:46    0.0s              -11.0 deg     538 mm   150 mm wide  (17 returns)
+12:01:46 17:01:46    0.0s START POSE: the LIVE pose (875, 138) h +92.8 - not an assumed HOME
+12:01:46 
+12:01:46 17:01:46    0.0s PLAN
+12:01:46 ROVER> All systems go. Working out my route...
+12:01:46 17:01:46    0.0s   obstacle map agreed over 5 scans (a cluster must appear in 3 of them) - the last scans before Run (warm start, standing still)
+12:01:46 17:01:46    0.0s   saw Obstacle((964, 751), r=80, n=16)
+12:01:46 17:01:46    0.0s   saw Obstacle((768, 962), r=80, n=7)
+12:01:46 17:01:46    0.1s   TURN 1    +25.7 deg   heading  +92.8 -> +118.5
+12:01:46 ROVER> My route: first turn +25.7 degrees.
+12:01:46 17:01:46    0.1s   MOVE 1     1153 mm     to elbow (324, 1152)
+12:01:46 17:01:46    0.1s   TURN 2   -110.8 deg   heading +118.5 ->   +7.7
+12:01:46 17:01:46    0.1s   MOVE 2      247 mm     to stop (569, 1185)
+12:01:46 17:01:46    0.1s   ------     1400 mm total, worst body clearance 88 mm
+12:01:46 17:01:46    0.1s   bridge ARMED (1 subscriber(s) matched)
+12:01:46 [TIMING: wheels armed 0.35 s after the zone alert arrived]
+12:01:46 17:01:46    0.1s   TURN 1: heading +92.8 -> +118.5  (turn +25.7 deg)
+12:01:46 ROVER> Turning left 26 degrees...
+12:01:46 17:01:46    0.1s     object 199mm away - too close to reason about, short bursts
+12:01:46 ROVER> Tight squeeze here - taking it in small steps.
+12:01:46 17:01:46    0.1s     burst 1: +25.7 deg to go -> duty 50 for 0.33s (IMU-stopped, gap watched live)
+12:01:49 17:01:49    2.9s       gyro stop: 2.02s (gyro (board spin 80, 9 deg/s)), gyro x0.99 said 24.9 at the stop, 24.6 settled (coast 0.5)
+12:01:49 17:01:49    3.0s       chassis is turning at x0.87 of calibration (was x0.64)
+12:01:49 17:01:49    3.0s       delivered +22.3, total +22.3 of +25.7
+12:01:49 17:01:49    3.0s     object 163mm away - too close to reason about, short bursts
+12:01:49 17:01:49    3.0s     burst 2: +3.4 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+12:01:50 17:01:50    3.9s       gyro stop: 0.17s (gyro), gyro x0.96 said 3.5 at the stop, 3.9 settled (coast 0.3)
+12:01:50 17:01:50    3.9s       chassis is turning at x0.63 of calibration (was x0.87)
+12:01:50 17:01:50    3.9s       delivered +4.2, total +26.6 of +25.7
+12:01:50 17:01:50    3.9s   MOVE 1 forward 1153mm (wheel 1058, cut at 1015, scale x1.090)
+12:01:50 ROVER> Rolling forward 1153 mm...
+12:01:56 17:01:56   10.2s     coast was 33mm (lead now 38)
+12:01:56 17:01:56   10.2s     LiDAR x-check discarded: it saw 1335mm where the wheels said 1048 - not the same object
+12:01:56 17:01:56   10.2s     moved 1143mm (wheel 1048 x1.090), completed
+12:01:57 17:01:57   11.1s   CORNER: the planned next leg is still clear (558 mm) - on to the stop from the live pose
+12:01:57 17:01:57   11.1s   TURN 2: heading +120.1 -> +36.8  (turn -83.3 deg)
+12:01:57 ROVER> Turning right 83 degrees...
+12:01:57 17:01:57   11.1s     object 202mm away and a -83.3 deg swing arcs 190mm - only 11mm would be left, short bursts
+12:01:57 17:01:57   11.1s     burst 1: -83.3 deg to go -> duty 50 for 0.99s (IMU-stopped, gap watched live)
+12:02:06 17:02:06   19.6s       gyro stop: 7.72s (gyro (board spin 80, 19 deg/s)), gyro x0.98 said 83.3 at the stop, 81.1 settled (coast 0.3)
+12:02:06 17:02:06   19.6s       chassis is turning at x0.83 of calibration (was x0.63)
+12:02:06 17:02:06   19.6s       delivered -78.8, total -78.8 of -83.3
+12:02:06 17:02:06   19.6s     object 191mm away - too close to reason about, short bursts
+12:02:06 ROVER> Tight squeeze here - taking it in small steps.
+12:02:06 17:02:06   19.6s     burst 2: -4.5 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+12:02:07 17:02:07   20.6s       gyro stop: 0.23s (gyro), gyro x0.97 said 4.8 at the stop, 4.4 settled (coast 0.2)
+12:02:07 17:02:07   20.6s       chassis is turning at x0.63 of calibration (was x0.83)
+12:02:07 17:02:07   20.6s       delivered -4.8, total -83.6 of -83.3
+12:02:07 17:02:07   20.6s   MOVE 2 forward 276mm (wheel 253, cut at 216, scale x1.090)
+12:02:07 ROVER> Rolling forward 276 mm...
+12:02:08 17:02:08   22.3s     LiDAR x-check discarded: it saw 220mm where the wheels said 181 - not the same object
+12:02:08 17:02:08   22.3s     moved 197mm (wheel 181 x1.090), obstacle at 287mm (forward stop is 300)
+12:02:08 17:02:08   22.3s   LEG 2 ended early: obstacle at 287mm (forward stop is 300)
+12:02:08 17:02:08   22.3s   the guard stopped us AT the target - that is arrival, not a failure
+12:02:08 17:02:08   22.3s DOCK: 532mm from M2 (asked to stop at 462)
+12:02:08 ROVER> Docked 532 mm from M2.
+12:02:08 17:02:08   22.3s     landmark: -22.0 deg, 303mm surface, 126mm wide, 25 returns (17 other cluster(s) rejected)
+12:02:08 17:02:08   22.3s   landmark fix: moved 60mm to (567, 1138) on a landmark at 434mm / -22.0 deg
+12:02:08 ROVER> Correcting position - I was 60 mm off. Fixed.
+12:02:08 17:02:08   22.3s   camera check at -23.1 deg: CONFIRMED - sees 'potted plant' at -21.3 deg in 6 of 28 frames, 1.8 deg from the LiDAR's answer
+12:02:09 17:02:09   23.4s   FINAL: live pose (472, 1206) h +34.9: M2 -30.6 deg off the nose, 556 mm
+12:02:09 17:02:09   23.4s   FINAL: aim bias -4.0 deg (operator: face more right) -> turn -34.6
+12:02:09 17:02:09   23.4s     only 37mm of body clearance (floor 60) and even a -10.0 deg step would leave 27mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:09 ROVER> Too close to something. Stopping to be safe.
+12:02:09 17:02:09   23.4s     only 37mm of body clearance (floor 60) and even a -10.0 deg step would leave 27mm - stopping before contact
+12:02:09 17:02:09   23.4s     burst 1: -34.6 deg to go -> duty 50 for 0.81s (IMU-stopped, gap watched live)
+12:02:12 17:02:12   25.7s       gyro stop: 1.68s (body gap 30mm at +1 deg (live)), gyro x0.97 said 24.0 at the stop, 22.9 settled (coast 0.2)
+12:02:12 17:02:12   25.7s       chassis is turning at x0.52 of calibration (was x0.63)
+12:02:12 17:02:12   25.7s       delivered -25.4, total -25.4 of -34.6
+12:02:12 17:02:12   25.7s     only 40mm of body clearance (floor 60) and even a -10.0 deg step would leave 9mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:12 17:02:12   25.7s     only 40mm of body clearance (floor 60) and even a -10.0 deg step would leave 9mm - stopping before contact
+12:02:12 17:02:12   25.7s     burst 2: -9.2 deg to go -> duty 50 for 0.22s (IMU-stopped, gap watched live)
+12:02:13 17:02:13   26.8s       gyro stop: 0.34s (body gap 29mm at +5 deg (live)), gyro x1.02 said 8.3 at the stop, 8.9 settled (coast 0.1)
+12:02:13 17:02:13   26.9s       delivered -8.2, total -33.6 of -34.6
+12:02:13 17:02:13   26.9s   FINAL: aimed -34.6 deg (2 burst(s))
+12:02:14 17:02:14   28.0s   FINAL check 1: fresh live pose (502, 1213) h +1.7 -> M2 -2.0 deg off the aim, 526 mm
+12:02:14 17:02:14   28.0s   FINAL: re-aimed -2.0 deg (0 burst(s))
+12:02:15 17:02:15   29.2s   FINAL check 2: fresh live pose (520, 1236) h +0.8 -> M2 -3.5 deg off the aim, 508 mm
+12:02:15 17:02:15   29.2s     only 24mm of body clearance (floor 60) and even a -10.0 deg step would leave -14mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:15 17:02:15   29.2s     only 24mm of body clearance (floor 60) and even a -10.0 deg step would leave -14mm - stopping before contact
+12:02:15 17:02:15   29.2s     burst 1: -3.5 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+12:02:16 17:02:16   30.2s       gyro stop: 0.29s (gyro), gyro x1.02 said 4.7 at the stop, 5.0 settled (coast 0.1)
+12:02:16 17:02:16   30.2s       chassis is turning at x0.47 of calibration (was x0.50)
+12:02:16 17:02:16   30.2s       delivered -4.7, total -4.7 of -3.5
+12:02:16 17:02:16   30.2s   FINAL: re-aimed -3.5 deg (1 burst(s))
+12:02:17 17:02:17   31.3s   FINAL check 3: fresh live pose (523, 1240) h -4.3 -> M2 +1.1 deg off the aim, 504 mm
+12:02:18 17:02:18   32.0s   TREE: M2 found at -2.8 deg, 460 mm (its centre 67 mm from the coordinate)
+12:02:18 17:02:18   32.0s     only 17mm of body clearance (floor 60) and even a -10.0 deg step would leave -26mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:18 17:02:18   32.0s     only 17mm of body clearance (floor 60) and even a -10.0 deg step would leave -26mm - stopping before contact
+12:02:18 17:02:18   32.0s     burst 1: -2.8 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+12:02:19 17:02:19   32.8s       gyro stop: 0.11s (gyro), gyro x1.02 said 3.0 at the stop, 1.2 settled (coast 0.1)
+12:02:19 17:02:19   32.9s       delivered -1.3, total -1.3 of -2.8
+12:02:19 17:02:19   32.9s   TREE: turned -2.8 deg onto it (1 burst(s))
+12:02:20 17:02:20   34.1s   TREE: now -1.3 deg, 460 mm
+12:02:20 17:02:20   34.1s   FINAL forward 70mm (wheel 64, cut at 40, scale x1.090)
+12:02:20 ROVER> Rolling forward 70 mm...
+12:02:21 17:02:21   34.8s     moved 0mm (wheel 0 x1.090), obstacle at 213mm (forward stop is 300)
+12:02:22 17:02:22   36.0s   FINAL: moved 0 mm (obstacle at 213mm (forward stop is 300)), 496 mm from M2 (want 200)
+12:02:22 17:02:22   36.2s   AT SPRAY (by position): M2 at -1.5 deg, 460 mm
+12:02:23 17:02:23   37.3s   full stop, settled 1.0s (0mm of creep in the last 0.3s)
+12:02:23 ROVER> Holding perfectly still...
+12:02:23 17:02:23   37.3s   SPRAY 1500ms
+12:02:23 ROVER> Spraying now!
+12:02:23 17:02:23   37.3s     waterd: {'ok': True, 'sent': 'SPRAY:1500'}
+12:02:23 ROVER> Water's going out.
+12:02:23 17:02:23   37.3s   holding still 2.0s for the pump to finish
+12:02:25 17:02:25   39.3s   spray done
+12:02:25 ROVER> Done spraying.
+12:02:26 
+12:02:26 OUTBOUND DONE: sprayed True | 2 leg(s) | at (567, 1138) heading -3.2
+12:02:26 ROVER> Spraying done. Now retracing my path home.
+12:02:26   leg 1: 1143 mm on +118.5 from (875, 138)
+12:02:26   leg 2: 197 mm on +36.8 from (348, 1019)
+12:02:26 WAY HOME: the room-to-turn move ended at (875, 138), 38 mm from HOME (leg 1 start) - back through it, then straight back into HOME
+12:02:26 WAY HOME, CLOSED-LOOP: through (364, 1000), (875, 138) then HOME
+12:02:28   bridge ARMED (1 subscriber(s) matched)
+12:02:28 UNDOCK: straight back 150 mm before turning
+12:02:28 ROVER> Backing straight out from M2 first, to get room to turn...
+12:02:29   undocked 157 mm (completed)
+12:02:30 DIRECT HOME? line to HOME passes 188 mm from something (need 220) - via the elbow
+12:02:32 TO leg 3 start (364, 1000): live pose (375, 1262) h -6.1, 262 mm, rear turn +93.5
+12:02:32     object 111mm away - too close to reason about, short bursts
+12:02:32 ROVER> Tight squeeze here - taking it in small steps.
+12:02:32     burst 1: +93.5 deg to go -> duty 50 for 1.20s (IMU-stopped, gap watched live)
+12:02:35       gyro stop: 2.42s (body gap 60mm at +60 deg (live)), gyro x0.96 said 33.2 at the stop, 32.2 settled (coast 0.1)
+12:02:35       chassis is turning at x0.36 of calibration (was x0.47)
+12:02:35       delivered +33.5, total +33.5 of +93.5
+12:02:35     only 58mm of body clearance (floor 60) and even a +10.0 deg step would leave 13mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:35 ROVER> Too close to something. Stopping to be safe.
+12:02:35     only 58mm of body clearance (floor 60) and even a +10.0 deg step would leave 13mm - stopping before contact
+12:02:35     burst 2: +60.0 deg to go -> duty 50 for 1.72s (IMU-stopped, gap watched live)
+12:02:36       gyro stop: 0.22s (body gap 55mm at +57 deg (live)), gyro x0.97 said 1.4 at the stop, 0.2 settled (coast 0.1)
+12:02:36       delivered +1.6, total +35.1 of +93.5
+12:02:36     only 55mm of body clearance (floor 60) and even a +10.0 deg step would leave 7mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:36     only 55mm of body clearance (floor 60) and even a +10.0 deg step would leave 7mm - stopping before contact
+12:02:36     burst 3: +58.4 deg to go -> duty 50 for 1.68s (IMU-stopped, gap watched live)
+12:02:37       gyro stop: 0.34s (body gap 45mm at +52 deg (live)), gyro x0.97 said 3.5 at the stop, 2.8 settled (coast 0.1)
+12:02:37       delivered +3.2, total +38.3 of +93.5
+12:02:37     only 47mm of body clearance (floor 60) and even a +10.0 deg step would leave -6mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:37     only 47mm of body clearance (floor 60) and even a +10.0 deg step would leave -6mm - stopping before contact
+12:02:37     burst 4: +55.2 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:38       gyro stop: 0.46s (body gap 43mm at +51 deg (live)), gyro x0.97 said 3.9 at the stop, 2.7 settled (coast 0.1)
+12:02:38       delivered +2.3, total +40.6 of +93.5
+12:02:38     only 43mm of body clearance (floor 60) and even a +10.0 deg step would leave -13mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:38     only 43mm of body clearance (floor 60) and even a +10.0 deg step would leave -13mm - stopping before contact
+12:02:38     burst 5: +52.9 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:39       gyro stop: 0.23s (body gap 38mm at +49 deg (live)), gyro x0.97 said 1.5 at the stop, 0.9 settled (coast 0.1)
+12:02:39       delivered +1.0, total +41.6 of +93.5
+12:02:39     only 40mm of body clearance (floor 60) and even a +10.0 deg step would leave -17mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:39     only 40mm of body clearance (floor 60) and even a +10.0 deg step would leave -17mm - stopping before contact
+12:02:39     burst 6: +51.9 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:40       gyro stop: 0.46s (body gap 35mm at +48 deg (live)), gyro x0.97 said 4.2 at the stop, 2.8 settled (coast 0.1)
+12:02:40       delivered +2.2, total +43.8 of +93.5
+12:02:40     only 35mm of body clearance (floor 60) and even a +10.0 deg step would leave -26mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:40     only 35mm of body clearance (floor 60) and even a +10.0 deg step would leave -26mm - stopping before contact
+12:02:40     burst 7: +49.7 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:41       gyro stop: 0.22s (body gap 29mm at +46 deg (live)), gyro x0.97 said 1.6 at the stop, 0.6 settled (coast 0.1)
+12:02:41       delivered +1.4, total +45.2 of +93.5
+12:02:41     only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave -31mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:41     only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave -31mm - stopping before contact
+12:02:41     burst 8: +48.3 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:42       gyro stop: 0.22s (body gap 26mm at +45 deg (live)), gyro x0.97 said 2.4 at the stop, 2.1 settled (coast 0.1)
+12:02:42       delivered +0.8, total +46.1 of +93.5
+12:02:42     only 26mm of body clearance (floor 60) and even a +10.0 deg step would leave -42mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:42     only 26mm of body clearance (floor 60) and even a +10.0 deg step would leave -42mm - stopping before contact
+12:02:42     burst 9: +47.5 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:44       gyro stop: 0.35s (body gap 19mm at +43 deg (live)), gyro x0.97 said 5.0 at the stop, 3.3 settled (coast 0.1)
+12:02:44       delivered +1.8, total +47.9 of +93.5
+12:02:44     only 19mm of body clearance (floor 60) and even a +10.0 deg step would leave -53mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:44     only 19mm of body clearance (floor 60) and even a +10.0 deg step would leave -53mm - stopping before contact
+12:02:44     burst 10: +45.6 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:45       gyro stop: 0.24s (body gap 12mm at +41 deg (live)), gyro x0.97 said 1.1 at the stop, 0.7 settled (coast 0.1)
+12:02:45       delivered +0.8, total +48.7 of +93.5
+12:02:45     only 19mm of body clearance (floor 60) and even a +10.0 deg step would leave -53mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:45     only 19mm of body clearance (floor 60) and even a +10.0 deg step would leave -53mm - stopping before contact
+12:02:45     burst 11: +44.8 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:45       gyro stop: 0.05s (body gap 16mm at +42 deg (live)), gyro x0.97 said 0.0 at the stop, 0.0 settled (coast 0.1)
+12:02:46       delivered +0.0 deg - the wheels did not move. NOT friction until /estop is ruled out.
+12:02:46       delivered +0.0, total +48.7 of +93.5
+12:02:46     only 16mm of body clearance (floor 60) and even a +10.0 deg step would leave -51mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:46     only 16mm of body clearance (floor 60) and even a +10.0 deg step would leave -51mm - stopping before contact
+12:02:46     burst 12: +44.8 deg to go -> duty 50 for 0.30s
+12:02:47       chassis is turning at x0.26 of calibration (was x0.36)
+12:02:47       delivered +3.8, total +52.5 of +93.5
+12:02:47     only 4mm of body clearance (floor 60) and even a +10.0 deg step would leave -29mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:47     only 4mm of body clearance (floor 60) and even a +10.0 deg step would leave -29mm - stopping before contact
+12:02:47     burst 13: +41.0 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:48       gyro stop: 0.27s (body gap -12mm at +34 deg (live)), gyro x0.97 said 3.0 at the stop, 1.5 settled (coast 0.1)
+12:02:48       delivered +1.9, total +54.4 of +93.5
+12:02:48     only -1mm of body clearance (floor 60) and even a +10.0 deg step would leave -27mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:48     only -1mm of body clearance (floor 60) and even a +10.0 deg step would leave -27mm - stopping before contact
+12:02:48     burst 14: +39.2 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:49       gyro stop: 0.06s (body gap -7mm at +35 deg (live)), gyro x0.97 said 0.0 at the stop, 0.1 settled (coast 0.1)
+12:02:49       delivered -0.1 deg - the wheels did not move. NOT friction until /estop is ruled out.
+12:02:49       delivered -0.1, total +54.2 of +93.5
+12:02:49     only -7mm of body clearance (floor 60) and even a +10.0 deg step would leave -26mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:49     only -7mm of body clearance (floor 60) and even a +10.0 deg step would leave -26mm - stopping before contact
+12:02:49     burst 15: +39.3 deg to go -> duty 50 for 0.30s
+12:02:50       chassis is turning at x0.23 of calibration (was x0.26)
+12:02:50       delivered +4.7, total +58.9 of +93.5
+12:02:50     only -18mm of body clearance (floor 60) and even a +10.0 deg step would leave -22mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+12:02:50     only -18mm of body clearance (floor 60) and even a +10.0 deg step would leave -22mm - stopping before contact
+12:02:50     burst 16: +34.6 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+12:02:54       gyro stop: 3.19s (gyro (board spin 80, 9 deg/s)), gyro x0.97 said 35.2 at the stop, 33.2 settled (coast 0.1)
+12:02:54       delivered +34.1, total +93.1 of +93.5
+12:02:55      back    0/ 270 mm  off-line   0  heading +85.8
+12:02:55      back   10/ 270 mm  off-line   3  heading +80.3
+12:02:56      back   70/ 270 mm  off-line  19  heading +86.8
+12:02:57      back  110/ 270 mm  off-line  24  heading +92.1
+12:02:57      back  190/ 270 mm  off-line  25  heading +98.8
+12:02:58   reversed along the line to leg 3 start: ok (232 mm)
+12:02:59 TO leg 2 start (875, 138): live pose (333, 977) h +102.6, 999 mm, rear turn +20.2
+12:02:59     burst 1: +20.2 deg to go -> duty 50 for 1.03s
+12:03:00       gyro stop: 1.08s (gyro (board spin 80, 13 deg/s)), gyro x0.99 said 19.2 at the stop, 17.5 settled (coast 0.0)
+12:03:01       delivered +16.2, total +16.2 of +20.2
+12:03:01     burst 2: +4.0 deg to go -> duty 50 for 0.21s
+12:03:01       gyro stop: 0.17s (gyro), gyro x0.96 said 4.8 at the stop, 3.8 settled (coast 0.0)
+12:03:02       delivered +2.9, total +19.1 of +20.2
+12:03:03      back    0/ 980 mm  off-line   0  heading +121.9
+12:03:03      back    0/ 980 mm  off-line   2  heading +115.1
+12:03:04      back   60/ 980 mm  off-line   8  heading +116.6
+12:03:04      back  160/ 980 mm  off-line  13  heading +121.1
+12:03:05      back  230/ 980 mm  off-line  12  heading +123.9
+12:03:05      back  320/ 980 mm  off-line  10  heading +125.5
+12:03:06      back  410/ 980 mm  off-line  10  heading +126.0
+12:03:06      back  500/ 980 mm  off-line   8  heading +126.0
+12:03:07      back  580/ 980 mm  off-line   7  heading +125.7
+12:03:07      back  660/ 980 mm  off-line   5  heading +125.8
+12:03:08      back  750/ 980 mm  off-line   4  heading +124.9
+12:03:08      back  850/ 980 mm  off-line   4  heading +123.6
+12:03:09   reversed along the line to leg 2 start: ok (941 mm)
+12:03:10 AT HOME: 70 mm from HOME (live pose) - no rear turn, no reverse; only the right turn to forward
+12:03:13 AT HOME: heading +121.4 - HARDCODED: turning RIGHT until facing forward (+90 within 1.5 deg). No other moves at HOME.
+12:03:14     object 133mm away - too close to reason about, short bursts
+12:03:14 ROVER> Tight squeeze here - taking it in small steps.
+12:03:14     burst 1: -31.3 deg to go -> duty 50 for 1.60s (IMU-stopped, gap watched live)
+12:03:17       gyro stop: 2.54s (gyro (board spin 80, 3 deg/s)), gyro x1.01 said 31.7 at the stop, 30.5 settled (coast 0.0)
+12:03:17       chassis is turning at x0.22 of calibration (was x0.20)
+12:03:17       delivered -30.4, total -30.4 of -31.3
+12:03:17   RIGHT -31.3 deg: ok
+12:03:18   FACING FORWARD: heading +90.7 (0.7 deg off)
+12:03:20   bridge DISARMED (1 subscriber(s) matched)
+12:03:20 
+12:03:20 M2 DONE: sprayed True, back home YES - finished (906, 130) heading +90.5, 69 mm from HOME (live pose)
+12:03:20 ROVER> Mission accomplished! M2 sprayed and I'm home - 69 mm from the mark.
+12:03:20 Shared connection to 192.168.50.105 closed.
+12:03:20 === finished OK
+12:03:21 [WATER: M2 FULL RUN - proven sprayed (+1) - 6 of 3 sprays used]
+12:04:44 [SENSOR: ZONE2 ALERT ignored - M2 sensor cooldown (one sensor trip every 10 min - 7m02s left; the button still works)]
+12:11:46 [SENSOR: ZONE2 still in ALERT - M2 again (every 10 min while the alert stays on)]

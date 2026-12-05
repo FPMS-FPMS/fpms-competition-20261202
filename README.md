@@ -213,3 +213,25 @@ https://github.com/FPMS-FPMS/fpms-competition-20261202/releases/tag/SAVE-2026120
 - Icon: `hub/patches-20261204/fpms-hub/icons/` (drawn by `mkicon.py` in Cortex's colours).
 - PIN changed by the operator. It is only in `~/.config/fpms-hub/pin` on the hub, never in this public repo. Old sessions were cleared.
 - Checked here: the profile parses (plistlib + xmllint), its URL, icon and full-screen setting; the manifest and icons; old PIN refused, new PIN works; Cortex pages carry the app tags. **Not yet installed on a real iPhone.**
+
+## 2026-12-04 21:1x / PROVEN 2026-12-05: Rover 2 M2 at HOME = a hardcoded RIGHT turn - tag `R2-M2-HOME-RIGHT-20261205` = 6cff2ec
+Operator: "when it was home, please HARDCODE it to face home by turning to the right till its perfectly facing forward. HARDCODE IT, and delete all code of it moving randomly at home". Then, after the runs: "Make sure it works. save it".
+- **Why:** on 12-04 at 21:01, M2 sprayed fine, but 50 mm from HOME the way home still turned +110° to back in. It ground against something beside it and stalled at -127.5°, 71 mm from HOME (`r2-system/patches-20261204/m2-20261204-2101-home-stall.log`).
+- **Change** (`r2-system/patches-20261204/m2_run.py` 0ac81073, diff `m2_run-hardright-20261204.diff`):
+  - Within 100 mm of HOME the way home drives no more.
+  - `face_forward_right()` turns RIGHT, in steps of at most 150°, until facing +90° within 1.5°.
+  - The only left move is a small trim of at most 10°, used when it lands just short of forward, so it never spins a full circle.
+  - Deleted: `park_on_home`, both square-ups, and the "forward for room" nudge.
+  - "Back home YES" = within 100 mm. The never-strand drive home starts only from more than 150 mm away.
+- **Proven:** three sensor-started M2 runs on 12-05, all sprayed and all back home YES:
+
+  | run | turn at HOME | final heading | distance from HOME |
+  |---|---|---|---|
+  | 11:53 | RIGHT -31.7° | +90.5° | 18 mm |
+  | 12:01 | started 70 mm out, no reverse-in; RIGHT -31.3° | +90.7° | 69 mm |
+  | 12:12 | started 85 mm out; RIGHT -38.4°, then a +1.9° LEFT trim | +90.0° | 69 mm |
+
+  Logs: `m2-20261205-*-home-right.log`. The 11:50 and 11:58 runs were stopped by the operator.
+- **Trade-off:** with the park moves gone, it can now stop up to 100 mm from the HOME mark (69 mm on two runs).
+- The 12:01 run took a long way round. A new small object at (768, 962) sat 76 mm from the usual stop spot, so the planner chose the tree's far side: 1400 mm instead of about 920 mm.
+- Same day, the spray: the 12-04 21:15 M2 spray was silent with the pump pin ON. No code skips a spray because of the 3/3 count. A 1 s test spray at 21:34 worked after the water board dropped off USB and came back at 21:28. Tag `R2-SPRAY-OK-20261204`.

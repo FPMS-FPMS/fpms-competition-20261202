@@ -1,0 +1,304 @@
+21:01:10 === M2 FULL RUN - proven outbound, spray, retrace home   [~/run-m2step --go 2>&1 | python3 -u ~/fpms_rover2/scripts/narrate.py; exit ${PIPESTATUS[0]}]
+21:01:10 [SENSOR: M2 started by the sensor (next sensor start of M2 in 10 min at the earliest)]
+21:01:10 WARM START: Run M2 taken - pre-loaded, no start-up wait
+21:01:10 RELEASE: estop clear, water board OK (pre-loaded M2, no new ROS node)
+21:01:10 ROVER> Emergency stop is clear.
+21:01:10 POSE: fixed, 55 mm / -1.7 deg from HOME - kept
+21:01:10 LIDAR: LiDAR view clear (from fpms_pose)
+21:01:10 LIVE POSE: fpms_pose (818, 108) h +88.3 - the way home will close the loop on it
+21:01:10 HOME MARK: NOT checked this start - the rover has moved since the last Reset Pose (1292 s ago). Press Reset Pose at HOME to check the placement
+21:01:10 WARM: start checks took 0.01 s after Run - the outbound starts now
+21:01:10 02:01:10    0.0s PRE-FLIGHT
+21:01:10 ROVER> Running my pre-flight checks...
+21:01:10 02:01:10    0.0s   estop  clear
+21:01:10 ROVER> Emergency stop is clear.
+21:01:10 02:01:10    0.0s   bridge visible (/bridge_arm)
+21:01:10 02:01:10    0.0s   water  board talking
+21:01:10 02:01:10    0.0s   lidar  356 usable returns, median of 5 scans (need 120)
+21:01:10 ROVER> My LiDAR is awake - 356 points around me.
+21:01:10 02:01:10    0.0s   imu    live, 0.1 deg/s at rest
+21:01:10 02:01:10    0.0s   odom   live
+21:01:10 02:01:10    0.0s   camera live
+21:01:10 ROVER> Camera is on.
+21:01:10 02:01:10    0.0s   space  nearest object is 184mm from the BODY
+21:01:10 02:01:10    0.0s   saw    16 cluster(s) on the floor
+21:01:10 02:01:10    0.0s             -138.0 deg     482 mm   644 mm wide  (85 returns)
+21:01:10 02:01:10    0.0s              -87.0 deg    2250 mm   236 mm wide  (7 returns)
+21:01:10 02:01:10    0.0s              -71.5 deg    2466 mm   387 mm wide  (10 returns)
+21:01:10 02:01:10    0.0s              -64.5 deg    2490 mm   130 mm wide  (4 returns)
+21:01:10 02:01:10    0.0s              -57.5 deg    2732 mm   429 mm wide  (10 returns)
+21:01:10 02:01:10    0.0s              -45.0 deg    3052 mm   426 mm wide  (9 returns)
+21:01:10 02:01:10    0.0s START POSE: the LIVE pose (818, 108) h +88.3 - not an assumed HOME
+21:01:10 
+21:01:10 02:01:10    0.0s PLAN
+21:01:10 ROVER> All systems go. Working out my route...
+21:01:10 02:01:10    0.0s   obstacle map agreed over 5 scans (a cluster must appear in 3 of them) - the last scans before Run (warm start, standing still)
+21:01:10 02:01:10    0.0s   saw Obstacle((860, 651), r=80, n=6)
+21:01:10 02:01:10    0.1s   TURN 1    +30.3 deg   heading  +88.3 -> +118.6
+21:01:10 ROVER> My route: first turn +30.3 degrees.
+21:01:10 02:01:10    0.1s   MOVE 1      675 mm     to elbow (494, 702)
+21:01:10 02:01:10    0.1s   TURN 2    -72.9 deg   heading +118.6 ->  +45.7
+21:01:10 02:01:10    0.1s   MOVE 2      300 mm     to stop (704, 916)
+21:01:10 02:01:10    0.1s   ------      976 mm total, worst body clearance 86 mm
+21:01:10 02:01:10    0.1s   bridge ARMED (1 subscriber(s) matched)
+21:01:10 [TIMING: wheels armed 0.35 s after the zone alert arrived]
+21:01:10 02:01:10    0.1s   TURN 1: heading +88.3 -> +118.6  (turn +30.3 deg)
+21:01:10 ROVER> Turning left 30 degrees...
+21:01:10 02:01:10    0.1s     object 183mm away - too close to reason about, short bursts
+21:01:10 ROVER> Tight squeeze here - taking it in small steps.
+21:01:10 02:01:10    0.1s     burst 1: +30.3 deg to go -> duty 50 for 0.39s (IMU-stopped, gap watched live)
+21:01:15 02:01:14    4.4s       gyro stop: 3.55s (gyro (board spin 80, 11 deg/s)), gyro x0.99 said 29.1 at the stop, 27.6 settled (coast 0.2)
+21:01:15 02:01:14    4.4s       chassis is turning at x0.93 of calibration (was x0.46)
+21:01:15 02:01:14    4.4s       delivered +28.1, total +28.1 of +30.3
+21:01:15 02:01:14    4.4s   MOVE 1 forward 675mm (wheel 660, cut at 638, scale x1.024)
+21:01:15 ROVER> Rolling forward 675 mm...
+21:01:20 02:01:20    9.7s     coast was 38mm (lead now 30)
+21:01:20 02:01:20    9.7s     LiDAR says 728mm, wheels said 677 - scale now x1.050
+21:01:20 02:01:20    9.7s     moved 710mm (wheel 677 x1.050), completed
+21:01:21 02:01:21   10.6s   CORNER: the planned next leg is still clear (190 mm) - on to the stop from the live pose
+21:01:21 02:01:21   10.6s   TURN 2: heading +117.3 -> +49.1  (turn -68.2 deg)
+21:01:21 ROVER> Turning right 68 degrees...
+21:01:21 02:01:21   10.6s     object 166mm away - too close to reason about, short bursts
+21:01:21 ROVER> Tight squeeze here - taking it in small steps.
+21:01:21 02:01:21   10.6s     burst 1: -68.2 deg to go -> duty 50 for 0.76s (IMU-stopped, gap watched live)
+21:01:30 02:01:30   19.5s       gyro stop: 8.15s (gyro (board spin 80, 23 deg/s)), gyro x0.93 said 68.8 at the stop, 71.7 settled (coast 0.1)
+21:01:30 02:01:30   19.8s       scan match disagrees with the gyro prior (-63.5 vs -76.8, 13.3 deg apart, gate 12) - treating it as an alias
+21:01:30 02:01:30   19.8s       the LiDAR missed this rotation - counting the gyro: -71.7 deg (x0.93)
+21:01:30 02:01:30   19.8s       chassis is turning at x1.07 of calibration (was x0.93)
+21:01:30 02:01:30   19.8s       delivered -71.7, total -71.7 of -68.2
+21:01:30 02:01:30   19.8s     burst 2: +3.5 deg to go -> duty 50 for 0.14s
+21:01:31 02:01:31   20.6s       gyro stop: 0.17s (gyro), gyro x0.99 said 3.9 at the stop, 4.6 settled (coast 0.1)
+21:01:31 02:01:31   20.7s       chassis is turning at x0.76 of calibration (was x1.07)
+21:01:31 02:01:31   20.7s       delivered +4.9, total -66.8 of -68.2
+21:01:31 02:01:31   20.7s   MOVE 2 forward 315mm (wheel 300, cut at 270, scale x1.050)
+21:01:31 ROVER> Rolling forward 315 mm...
+21:01:33 02:01:33   23.2s     LiDAR says 275mm, wheels said 260 - scale now x1.053
+21:01:33 02:01:33   23.2s     moved 274mm (wheel 260 x1.053), obstacle at 287mm (forward stop is 300)
+21:01:33 02:01:33   23.2s   LEG 2 ended early: obstacle at 287mm (forward stop is 300)
+21:01:33 02:01:33   23.2s   the guard stopped us AT the target - that is arrival, not a failure
+21:01:33 02:01:33   23.2s DOCK: 504mm from M2 (asked to stop at 462)
+21:01:33 ROVER> Docked 504 mm from M2.
+21:01:33 02:01:33   23.2s     landmark: +3.5 deg, 361mm surface, 82mm wide, 14 returns (18 other cluster(s) rejected)
+21:01:33 02:01:33   23.2s   landmark fix: camera puts it at +27.0, LiDAR at +3.5 - not the same object
+21:01:33 02:01:33   23.2s   camera check at -5.3 deg: CONFIRMED - sees 'potted plant' at -10.3 deg in 5 of 29 frames, 5.0 deg from the LiDAR's answer
+21:01:34 02:01:34   24.2s   FINAL: live pose (666, 960) h +47.1: M2 -8.6 deg off the nose, 461 mm
+21:01:34 02:01:34   24.2s   FINAL: aim bias -4.0 deg (operator: face more right) -> turn -12.6
+21:01:34 02:01:34   24.2s     only 57mm of body clearance (floor 60) and even a -10.0 deg step would leave 42mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:01:34 ROVER> Too close to something. Stopping to be safe.
+21:01:34 02:01:34   24.2s     only 57mm of body clearance (floor 60) and even a -10.0 deg step would leave 42mm - stopping before contact
+21:01:34 02:01:34   24.2s     burst 1: -12.6 deg to go -> duty 50 for 0.14s (IMU-stopped, gap watched live)
+21:01:35 02:01:35   25.1s       gyro stop: 0.22s (body gap 53mm at -15 deg (live)), gyro x0.93 said 4.3 at the stop, 4.0 settled (coast 0.1)
+21:01:35 02:01:35   25.1s       chassis is turning at x0.57 of calibration (was x0.76)
+21:01:35 02:01:35   25.1s       delivered -4.1, total -4.1 of -12.6
+21:01:35 02:01:35   25.1s     only 52mm of body clearance (floor 60) and even a -10.0 deg step would leave 34mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:01:35 02:01:35   25.1s     only 52mm of body clearance (floor 60) and even a -10.0 deg step would leave 34mm - stopping before contact
+21:01:35 02:01:35   25.1s     burst 2: -8.5 deg to go -> duty 50 for 0.20s (IMU-stopped, gap watched live)
+21:01:37 02:01:37   26.7s       gyro stop: 0.91s (gyro), gyro x0.93 said 8.8 at the stop, 7.4 settled (coast 0.1)
+21:01:37 02:01:37   26.8s       chassis is turning at x0.52 of calibration (was x0.57)
+21:01:37 02:01:37   26.8s       delivered -7.3, total -11.4 of -12.6
+21:01:37 02:01:37   26.8s   FINAL: aimed -12.6 deg (2 burst(s))
+21:01:38 02:01:38   27.9s   FINAL check 1: fresh live pose (670, 966) h +34.9 -> M2 -0.6 deg off the aim, 454 mm
+21:01:39 02:01:39   28.7s   TREE: M2 found at +14.7 deg, 320 mm (its centre 121 mm from the coordinate)
+21:01:39 02:01:39   28.7s     object 67mm away - too close to reason about, short bursts
+21:01:39 ROVER> Tight squeeze here - taking it in small steps.
+21:01:39 02:01:39   28.7s     burst 1: +14.7 deg to go -> duty 50 for 0.34s (IMU-stopped, gap watched live)
+21:01:40 02:01:40   29.5s       gyro stop: 0.11s (body gap 54mm at -14 deg (live)), gyro x0.99 said 1.2 at the stop, 2.6 settled (coast 0.1)
+21:01:40 02:01:40   29.6s       delivered +3.4, total +3.4 of +14.7
+21:01:40 02:01:40   29.6s     object 64mm away - too close to reason about, short bursts
+21:01:40 02:01:40   29.6s     burst 2: +11.3 deg to go -> duty 50 for 0.31s (IMU-stopped, gap watched live)
+21:01:41 02:01:41   30.9s       gyro stop: 0.57s (body gap 54mm at -22 deg (live)), gyro x0.99 said 9.0 at the stop, 8.1 settled (coast 0.1)
+21:01:41 02:01:41   31.0s       chassis is turning at x0.41 of calibration (was x0.52)
+21:01:41 02:01:41   31.0s       delivered +6.9, total +10.3 of +14.7
+21:01:41 02:01:41   31.0s     object 77mm away - too close to reason about, short bursts
+21:01:41 02:01:41   31.0s     burst 3: +4.4 deg to go -> duty 50 for 0.16s (IMU-stopped, gap watched live)
+21:01:42 02:01:42   32.0s       gyro stop: 0.24s (gyro), gyro x0.99 said 4.8 at the stop, 3.1 settled (coast 0.1)
+21:01:42 02:01:42   32.1s       chassis is turning at x0.33 of calibration (was x0.41)
+21:01:42 02:01:42   32.1s       delivered +3.1, total +13.4 of +14.7
+21:01:42 02:01:42   32.1s   TREE: turned +14.7 deg onto it (3 burst(s))
+21:01:43 02:01:43   33.3s   TREE: now +0.5 deg, 350 mm
+21:01:43 02:01:43   33.3s   FINAL: the tree is 350 mm from the LiDAR (stand-off 390) - no move
+21:01:44 02:01:44   34.3s   full stop, settled 1.0s (0mm of creep in the last 0.3s)
+21:01:44 ROVER> Holding perfectly still...
+21:01:44 02:01:44   34.3s   SPRAY 1500ms
+21:01:44 ROVER> Spraying now!
+21:01:44 02:01:44   34.3s     waterd: {'ok': True, 'sent': 'SPRAY:1500'}
+21:01:44 ROVER> Water's going out.
+21:01:44 02:01:44   34.3s   holding still 2.0s for the pump to finish
+21:01:46 02:01:46   36.4s   spray done
+21:01:46 ROVER> Done spraying.
+21:01:47 
+21:01:47 OUTBOUND DONE: sprayed True | 2 leg(s) | at (672, 889) heading +52.5
+21:01:47 ROVER> Spraying done. Now retracing my path home.
+21:01:47   leg 1: 710 mm on +118.6 from (818, 108)
+21:01:47   leg 2: 274 mm on +49.1 from (498, 678)
+21:01:47 WAY HOME: the room-to-turn move ended at (818, 108), 55 mm from HOME (leg 1 start) - back through it, then straight back into HOME
+21:01:47 WAY HOME, CLOSED-LOOP: through (503, 671), (818, 108) then HOME
+21:01:49   bridge ARMED (1 subscriber(s) matched)
+21:01:49 UNDOCK: straight back 150 mm before turning
+21:01:49 ROVER> Backing straight out from M2 first, to get room to turn...
+21:01:51   undocked 161 mm (completed)
+21:01:52 DIRECT HOME? line to HOME passes 105 mm from something (need 220) - via the elbow
+21:01:53 TO leg 3 start (503, 671): live pose (554, 844) h +49.1, 181 mm, rear turn +24.4
+21:01:53     burst 1: +24.4 deg to go -> duty 50 for 0.31s
+21:01:56       gyro stop: 3.01s (gyro (board spin 80, 6 deg/s)), gyro x0.99 said 23.4 at the stop, 22.8 settled (coast 0.1)
+21:01:56       chassis is turning at x0.84 of calibration (was x0.33)
+21:01:56       delivered +20.4, total +20.4 of +24.4
+21:01:56     burst 2: +4.0 deg to go -> duty 50 for 0.14s
+21:01:58       gyro stop: 0.45s (gyro), gyro x0.95 said 4.7 at the stop, 3.4 settled (coast 0.1)
+21:01:58       chassis is turning at x0.55 of calibration (was x0.84)
+21:01:58       delivered +2.9, total +23.2 of +24.4
+21:01:59      back    0/ 150 mm  off-line   3  heading +73.1
+21:01:59      back    0/ 150 mm  off-line   3  heading +69.6
+21:02:00      back   50/ 150 mm  off-line   6  heading +70.0
+21:02:01   reversed along the line to leg 3 start: ok (111 mm)
+21:02:02 TO leg 2 start (818, 108): live pose (500, 681) h +69.8, 656 mm, rear turn +49.2
+21:02:02     object 190mm away - too close to reason about, short bursts
+21:02:02 ROVER> Tight squeeze here - taking it in small steps.
+21:02:02     burst 1: +49.2 deg to go -> duty 50 for 0.61s (IMU-stopped, gap watched live)
+21:02:08       gyro stop: 5.48s (gyro (board spin 80, 18 deg/s)), gyro x0.95 said 48.7 at the stop, 48.5 settled (coast 0.1)
+21:02:08       chassis is turning at x0.80 of calibration (was x0.55)
+21:02:08       delivered +49.7, total +49.7 of +49.2
+21:02:09      back    0/ 620 mm  off-line   1  heading +122.2
+21:02:10      back   10/ 620 mm  off-line   1  heading +117.5
+21:02:10      back   40/ 620 mm  off-line   4  heading +118.0
+21:02:11      back   90/ 620 mm  off-line   4  heading +118.0
+21:02:11      back  150/ 620 mm  off-line   8  heading +118.3
+21:02:12      back  230/ 620 mm  off-line  12  heading +119.8
+21:02:12      back  320/ 620 mm  off-line  12  heading +123.1
+21:02:13      back  400/ 620 mm  off-line   8  heading +124.0
+21:02:13      back  470/ 620 mm  off-line   4  heading +123.9
+21:02:14      back  530/ 620 mm  off-line   4  heading +123.7
+21:02:15   reversed along the line to leg 2 start: ok (588 mm)
+21:02:16   (not the straight-in: 30 mm beside the HOME line, -40 mm in front of HOME)
+21:02:16 TO HOME (842, 158): live pose (812, 117) h +123.5, 50 mm, rear turn +110.0
+21:02:16     object 150mm away - too close to reason about, short bursts
+21:02:16     burst 1: +110.0 deg to go -> duty 50 for 1.35s (IMU-stopped, gap watched live)
+21:02:26       gyro stop: 9.33s (body gap 52mm at +33 deg (live)), gyro x0.96 said 89.5 at the stop, 88.4 settled (coast 0.1)
+21:02:26       chassis is turning at x0.84 of calibration (was x0.80)
+21:02:26       delivered +91.6, total +91.6 of +110.0
+21:02:26     object 62mm away - too close to reason about, short bursts
+21:02:26     burst 2: +18.4 deg to go -> duty 50 for 0.22s (IMU-stopped, gap watched live)
+21:02:27       gyro stop: 0.47s (body gap 58mm at +34 deg (live)), gyro x0.98 said 1.1 at the stop, 0.1 settled (coast 0.0)
+21:02:27       delivered +0.7, total +92.3 of +110.0
+21:02:27     object 62mm away - too close to reason about, short bursts
+21:02:27     burst 3: +17.7 deg to go -> duty 50 for 0.21s (IMU-stopped, gap watched live)
+21:02:28       gyro stop: 0.33s (body gap 58mm at +34 deg (live)), gyro x0.98 said 1.8 at the stop, 1.1 settled (coast 0.0)
+21:02:28       delivered +1.3, total +93.5 of +110.0
+21:02:28     only 58mm of body clearance (floor 60) and even a +10.0 deg step would leave 46mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:28 ROVER> Too close to something. Stopping to be safe.
+21:02:28     only 58mm of body clearance (floor 60) and even a +10.0 deg step would leave 46mm - stopping before contact
+21:02:28     burst 4: +16.4 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:29       gyro stop: 0.22s (body gap 52mm at +33 deg (live)), gyro x0.98 said 1.0 at the stop, 0.9 settled (coast 0.0)
+21:02:29       delivered +1.2, total +94.8 of +110.0
+21:02:29     only 52mm of body clearance (floor 60) and even a +10.0 deg step would leave 48mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:29     only 52mm of body clearance (floor 60) and even a +10.0 deg step would leave 48mm - stopping before contact
+21:02:29     burst 5: +15.2 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:30       gyro stop: 0.45s (body gap 48mm at +34 deg (live)), gyro x0.98 said 1.8 at the stop, 1.4 settled (coast 0.0)
+21:02:30       delivered +1.4, total +96.2 of +110.0
+21:02:30     only 52mm of body clearance (floor 60) and even a +10.0 deg step would leave 48mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:30     only 52mm of body clearance (floor 60) and even a +10.0 deg step would leave 48mm - stopping before contact
+21:02:30     burst 6: +13.8 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:31       gyro stop: 0.22s (body gap 42mm at +33 deg (live)), gyro x0.98 said 2.2 at the stop, 1.7 settled (coast 0.0)
+21:02:31       delivered +1.3, total +97.5 of +110.0
+21:02:31     only 42mm of body clearance (floor 60) and even a +10.0 deg step would leave 38mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:31     only 42mm of body clearance (floor 60) and even a +10.0 deg step would leave 38mm - stopping before contact
+21:02:32     burst 7: +12.5 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:33       gyro stop: 0.42s (body gap 38mm at +34 deg (live)), gyro x0.98 said 3.8 at the stop, 3.4 settled (coast 0.0)
+21:02:33       delivered +3.0, total +100.5 of +110.0
+21:02:33     only 42mm of body clearance (floor 60) and even a +10.0 deg step would leave 38mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:33     only 42mm of body clearance (floor 60) and even a +10.0 deg step would leave 38mm - stopping before contact
+21:02:33     burst 8: +9.5 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:34       gyro stop: 0.44s (body gap 32mm at +33 deg (live)), gyro x0.98 said 4.0 at the stop, 3.6 settled (coast 0.0)
+21:02:34       delivered +4.2, total +104.7 of +110.0
+21:02:34     only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave 28mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:34     only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave 28mm - stopping before contact
+21:02:34     burst 9: +5.3 deg to go -> duty 50 for 2.00s (IMU-stopped, gap watched live)
+21:02:35       gyro stop: 0.35s (body gap 22mm at +33 deg (live)), gyro x0.98 said 3.5 at the stop, 3.8 settled (coast 0.0)
+21:02:35       delivered +2.7, total +107.4 of +110.0
+21:02:35     only 28mm of body clearance (floor 60) and even a +10.0 deg step would leave 16mm - stopping before contact - TURNING ANYWAY in short bursts (aim at the target beats the obstacle)
+21:02:35     only 28mm of body clearance (floor 60) and even a +10.0 deg step would leave 16mm - stopping before contact
+21:02:35     burst 10: +2.6 deg to go -> duty 50 for 1.35s (IMU-stopped, gap watched live)
+21:02:36       gyro stop: 0.05s (body gap 22mm at +33 deg (live)), gyro x0.98 said 0.0 at the stop, 1.3 settled (coast 0.0)
+21:02:36       delivered +0.2 deg - the wheels did not move. NOT friction until /estop is ruled out.
+21:02:36       delivered +0.2, total +107.6 of +110.0
+21:02:37      back    0/  70 mm  off-line   6  heading -128.5
+21:02:38      back    0/  70 mm  off-line   7  heading -127.8
+21:02:38      back   10/  70 mm  off-line  15  heading -127.2
+21:02:39      back   10/  70 mm  off-line  16  heading -126.7
+21:02:39      back   10/  70 mm  off-line  19  heading -127.4
+21:02:40      back   20/  70 mm  off-line  19  heading -126.6
+21:02:40      back   20/  70 mm  off-line  19  heading -127.1
+21:02:41   reversed along the line to HOME: stalled: no travel for 1.5 s (pushing against something?) (22 mm)
+21:02:42   bridge DISARMED (1 subscriber(s) matched)
+21:02:42 
+21:02:42 M2 DONE: sprayed True, back home NO - finished (848, 87) heading -127.5, 71 mm from HOME (live pose)
+21:02:42 PROBLEM> I finished the job but didn't get back to HOME. || FIX> Carry me back into the HOME box facing forward and press 'Reset Pose (at HOME)' before the next run.
+21:02:42 ROVER> Mission incomplete - I stopped 71 mm from home.
+21:02:42 
+21:02:42 M2: the run ended away from HOME ((847, 86) h -127.4, 72 mm from HOME) - NOT staying here: driving home on M1 SIMPLE's planner
+21:02:43 02:02:43    0.4s PRE-FLIGHT
+21:02:43 02:02:43    0.4s   estop  clear
+21:02:43 02:02:43    0.4s   bridge visible (/bridge_arm)
+21:02:43 02:02:43    0.6s   water  board talking
+21:02:43 02:02:43    0.8s   lidar  357 usable returns, median of 5 scans (need 120)  [spread 94-359]
+21:02:43 02:02:43    0.8s   imu    live, -0.2 deg/s at rest
+21:02:43 02:02:43    1.2s   odom   live
+21:02:44 02:02:44    2.3s   camera live
+21:02:44 02:02:44    2.3s   space  nearest object is 32mm from the BODY
+21:02:44 02:02:44    2.3s   saw    11 cluster(s) on the floor
+21:02:44 02:02:44    2.3s             -176.0 deg    3279 mm   457 mm wide  (9 returns)
+21:02:44 02:02:44    2.3s             -160.5 deg    1314 mm   160 mm wide  (8 returns)
+21:02:44 02:02:44    2.3s             -150.5 deg    1070 mm    56 mm wide  (4 returns)
+21:02:44 02:02:44    2.3s             -142.0 deg     487 mm   102 mm wide  (13 returns)
+21:02:45 02:02:44    2.3s             -127.5 deg    1671 mm   378 mm wide  (14 returns)
+21:02:45 02:02:44    2.3s             -104.5 deg    1904 mm   824 mm wide  (26 returns)
+21:02:45 02:02:45    2.4s   bridge ARMED (1 subscriber(s) matched)
+21:02:45 [operator pressed STOP - SIGTERM to every mission script + pumps off]
+21:02:45 02:02:45    2.8s TO HOME: at (846, 79) h -127.4 - 78 mm / -142.6 deg from HOME
+21:02:46 02:02:46    3.5s   HOME ROUTE 1: SHORTEST PATH at 240 mm clearance: 1 straight leg(s), 60 mm, nearest obstacle 280 mm (0.01 s)
+21:02:46 02:02:46    3.5s     leg 1: (846, 80) -> (842, 140)  60 mm, rear toward +93 deg
+21:02:46 02:02:46    3.5s   HOME TURN 1: heading -127.6 -> -86.8  (turn +40.8 deg)
+21:02:46 02:02:46    3.5s     ABORT: only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave 28mm - stopping before contact
+21:02:46 PROBLEM> I'm too close to something to turn safely. || FIX> Move whatever is next to me (or carry me back to HOME) and run again.
+21:02:46 02:02:46    3.5s   HOME TURN 1 refused (only 32mm of body clearance (floor 60) and even a +10.0 deg step would leave 28mm - stopping before contact) - making room: back 60 mm (1 of 2)
+21:02:46 02:02:46    3.5s   make room back 60mm (wheel 61, cut at 40, scale x0.978)
+21:02:46 02:02:46    3.9s STOPPED (interrupted)
+21:02:46 [operator pressed STOP - SIGTERM to every mission script + pumps off]
+21:02:46 02:02:46    4.0s   bridge DISARMED (1 subscriber(s) matched)
+21:02:46 Traceback (most recent call last):
+21:02:46   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m1_simple.py", line 840, in <module>
+21:02:46     rc = main()
+21:02:46   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m1_simple.py", line 833, in main
+21:02:46     node.destroy_node()
+21:02:46   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/node.py", line 1691, in destroy_node
+21:02:46     self.destroy_service(self._services[0])
+21:02:46   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/node.py", line 1615, in destroy_service
+21:02:46     service.destroy()
+21:02:46   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/service.py", line 93, in destroy
+21:02:46     self.__service.destroy_when_not_in_use()
+21:02:46   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m1_simple.py", line 100, in _sigterm_to_interrupt
+21:02:46     raise KeyboardInterrupt
+21:02:46 KeyboardInterrupt
+21:02:46 ROVER> Stopped by the operator.
+21:02:47 Traceback (most recent call last):
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 1678, in <module>
+21:02:47     rc = main()
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 1446, in main
+21:02:47     return _never_strand(a, watch, rc)
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 1529, in _never_strand
+21:02:47     _go_home_first(auto=True)
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 1499, in _go_home_first
+21:02:47     rc = _run_home(cmd, STACK, env=env)
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 1479, in _run_home
+21:02:47     return p.wait(timeout=timeout)
+21:02:47   File "/usr/lib/python3.10/subprocess.py", line 1209, in wait
+21:02:47     return self._wait(timeout=timeout)
+21:02:47   File "/usr/lib/python3.10/subprocess.py", line 1953, in _wait
+21:02:47     time.sleep(delay)
+21:02:47   File "/home/ubuntu/m2-flawless/fpms_rover2/scripts/m2_run.py", line 85, in _sigterm_to_interrupt
+21:02:47     raise KeyboardInterrupt
+21:02:47 KeyboardInterrupt
+21:02:47 Shared connection to 192.168.50.105 closed.
+21:02:47 === exit 1
+21:02:48 [WATER: M2 FULL RUN - proven sprayed (+1) - 3 of 3 sprays used]
+21:03:31 [SENSOR: sensor dispatch OFF (queue cleared)]
