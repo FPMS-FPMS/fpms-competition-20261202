@@ -235,3 +235,14 @@ Operator: "when it was home, please HARDCODE it to face home by turning to the r
 - **Trade-off:** with the park moves gone, it can now stop up to 100 mm from the HOME mark (69 mm on two runs).
 - The 12:01 run took a long way round. A new small object at (768, 962) sat 76 mm from the usual stop spot, so the planner chose the tree's far side: 1400 mm instead of about 920 mm.
 - Same day, the spray: the 12-04 21:15 M2 spray was silent with the pump pin ON. No code skips a spray because of the 3/3 count. A 1 s test spray at 21:34 worked after the water board dropped off USB and came back at 21:28. Tag `R2-SPRAY-OK-20261204`.
+
+## 2026-12-05 12:2x-12:37: Rover 2 spray silent -> water firmware v8.11 - tag `R2-WATER-V811-20261205` (operator: "it didnt spray!!", "Fix it in firmware")
+- **Symptom (12-04 21:15 and 12-05 12:22):** the board answered `OK spray 1500 pad=1`, so the pump pin was ON, but the pump was silent with water in the tank. No code holds a spray back because of the 3/3 count.
+- **Cause:** the resettable fuse (PTC) on the pump's 5 V supply had tripped. The firmware's v8.6 note describes it. It stays tripped until the board loses power, which is why a USB drop at 21:28 on 12-04 brought the spray back.
+- **What tripped it:** since v8.9 (11-16) the spray pump started with 3 hard 200 ms kicks on every spray and on every 5-minute keep-prime, so dozens of power surges an hour.
+- **v8.11 (`r2-system/patches-20261205/water-v8.11/`):**
+  - The spray pump is back on the v8.7 gentle 0.4 s soft start, counted inside the asked spray time. The refill pump keeps its kicks.
+  - The board talks on BOTH of its USB-C ports. Cutting port 7-1's power to cool the fuse brought the board back on its native USB port (303a:1001) instead of the CH343 serial port, and the v8.10 serial-only build was silent there. v8.11 writes every line to the serial port AND the native USB (never blocking) and reads commands from both.
+- **Checked:** flashed at 12:36 over the native port; the board reported `ID FPMS-WATER-S3 v8.11`; a 1 s test spray at 12:37 sprayed (operator).
+- **Not yet known:** no mission has used v8.11 yet, so it isn't proven that the soft start stops the fuse trips.
+- **Rollback:** `water/firmware-v8.10-uart-20261122.bin` on the rover.

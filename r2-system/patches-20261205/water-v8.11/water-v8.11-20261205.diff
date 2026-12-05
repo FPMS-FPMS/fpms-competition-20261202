@@ -1,0 +1,64 @@
+--- main.cpp.v8.10	2026-12-05 12:36:17.394291171 -0500
++++ main.cpp	2026-12-05 12:36:17.457623248 -0500
+@@ -128,6 +128,23 @@
+ 
+ // ----------------------------- helpers -------------------------------------
+ #include "driver/gpio.h"
++
++/* v8.11 (2026-12-05, operator "Fix it in firmware"): talk on BOTH USB-C ports. On the same cable the board has come
++   up as its CH343 UART port (1a86:55d3, the v8.10-uart build's only port) AND as its native USB port (303a:1001):
++   11-22, and 12-05 17:24 after a USB power cut - and a one-port build is silent on the other (waterd BOARD_SILENT,
++   no spray). Every line now goes out on UART0 AND the native USB-Serial-JTAG; commands are read from either.
++   setTxTimeoutMs(0): the native port never blocks the loop when nothing is listening there (it just drops). */
++class DualSerial : public Print {
++ public:
++  void begin(unsigned long baud) { ::Serial.begin(baud); USBSerial.setTxTimeoutMs(0); USBSerial.begin(); }
++  size_t write(uint8_t c) override { USBSerial.write(c); return ::Serial.write(c); }
++  size_t write(const uint8_t* b, size_t n) override { USBSerial.write(b, n); return ::Serial.write(b, n); }
++  int available() { return ::Serial.available() + USBSerial.available(); }
++  int read() { if (::Serial.available()) return ::Serial.read(); return USBSerial.read(); }
++  void flush() override { ::Serial.flush(); }
++};
++static DualSerial DualOut;
++#define Serial DualOut
+ /* v8.10 (2026-11-16, operator: "IT'S SOFTWARE" - the refill pump silent with the pin ON, 3 refills in a row):
+    drive the pump pins at the STRONGEST setting (GPIO_DRIVE_CAP_3, ~40 mA - an opto-coupled MOSFET module needs real
+    current, and a pin weakened by pump spikes sags at the default ~20 mA), re-claim the pin for plain GPIO right before
+@@ -324,13 +341,14 @@
+     Serial.println("OK spray off");
+     return;
+   }
+-  // v8.9 (2026-11-16, operator): the SPRAY pump gets the refill's kick-start too. The kicks spray, so they count
+-  // inside the asked time: the whole spray still lasts `ms` (a mission's "hold still" window is unchanged).
++  // v8.11 (2026-12-05, operator): the SPRAY pump is back on the v8.7 SOFT START. v8.9's 3 hard kicks on every
++  // spray AND every 5-min keep-prime tripped the PTC fuse on the pump's 5 V path (12-04 21:15, 12-05 12:22: pin
++  // HIGH, pump silent until the board lost power). The ramp counts inside the asked time: the spray lasts `ms`.
+   if (digitalRead(PIN_SPRAY) != HIGH) pumpPinInit(PIN_SPRAY);     // v8.10
+-  kickOn(PIN_SPRAY);
+   {
+-    uint32_t kick_ms = (uint32_t)KICKS * (KICK_ON_MS + KICK_OFF_MS);
+-    sprayUntilMs = millis() + (ms > kick_ms ? ms - kick_ms : 0);
++    uint32_t t0 = millis();
++    softOn(PIN_SPRAY);
++    sprayUntilMs = t0 + ms;
+   }
+   state = ST_SPRAY;
+   Serial.printf("OK spray %lu pad=%d\n", (unsigned long)ms, padLevel(PIN_SPRAY));
+@@ -470,7 +488,7 @@
+     esp_sleep_enable_timer_wakeup((uint64_t)secs * 1000000ULL);
+     esp_deep_sleep_start();
+   }
+-  if (!strcmp(s, "ID?"))  { Serial.println("ID FPMS-WATER-S3 v8.10"); return; }
++  if (!strcmp(s, "ID?"))  { Serial.println("ID FPMS-WATER-S3 v8.11"); return; }
+   if (!strcmp(s, "ZONES?")) {
+     Serial.printf("ZONES espnow=%s mac=%s frames=%lu dropped=%lu\n", znUp ? "up" : "DOWN",
+                   WiFi.macAddress().c_str(), (unsigned long)znFrames, (unsigned long)znDropped);
+@@ -686,7 +704,7 @@
+   neopixelWrite(ledPin, 0, 0, 0);
+ 
+   delay(50);
+-  Serial.println("BOOT FPMS-WATER-S3 v8.10");
++  Serial.println("BOOT FPMS-WATER-S3 v8.11");
+   Serial.printf("CAL dry=%d full=%d low=%d targ=%d led=%d tC=%.1f\n",
+                 calDry, calFull, lowPct, targetPct, ledPin, chipTempC);
+ 
